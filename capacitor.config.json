@@ -1,0 +1,11 @@
+{
+  "appId": "com.yinxia.unlocker",
+  "appName": "音匣",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": false
+  }
+}

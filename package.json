@@ -1,0 +1,26 @@
+{
+  "name": "yinxia-unlocker",
+  "private": true,
+  "version": "1.0.0",
+  "description": "音匣 —— 本地音乐解锁（网易云 NCM / QQ 音乐 QMC / 酷狗 KGM / 酷我 KWM）· 网页端 + Android APK",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "node tests/run.mjs && node tests/qmc.test.mjs"
+  },
+  "dependencies": {
+    "@breezystack/lamejs": "^1.2.7",
+    "@capacitor/android": "^8.7.2",
+    "@capacitor/core": "^8.7.2",
+    "@capacitor/filesystem": "^8.1.7",
+    "aes-js": "^3.1.2",
+    "js-md5": "^0.11.0",
+    "jszip": "^3.10.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.7.2",
+    "vite": "^8.4.6"
+  }
+}

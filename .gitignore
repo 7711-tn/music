@@ -1,0 +1,9 @@
+node_modules/
+dist/
+tests/tmp/
+android/
+*.keystore
+*.jks
+keystore.properties
+.DS_Store
+Thumbs.db

@@ -1,0 +1,17 @@
+{
+  "name": "音匣 · 本地音乐解锁",
+  "short_name": "音匣",
+  "description": "在本地把网易云 NCM、QQ 音乐 QMC/MFLAC/MGG、酷狗 KGM/KGMA/VPR、酷我 KWM 解锁成 MP3 / FLAC / WAV，文件不上传。",
+  "lang": "zh-CN",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f5efe2",
+  "theme_color": "#0f766e",
+  "icons": [
+    { "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "./icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "./icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
