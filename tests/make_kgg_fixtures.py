@@ -32,6 +32,37 @@ KGM_MAGIC = bytes([
 ])
 
 
+
+def write_varint(n):
+    """protobuf 风格的 varint（MMKV 用的就是它）"""
+    out = bytearray()
+    while True:
+        b = n & 0x7F
+        n >>= 7
+        if n:
+            out.append(b | 0x80)
+        else:
+            out.append(b)
+            break
+    return bytes(out)
+
+
+def make_kugou_mmkv(entries):
+    """模拟安卓酷狗的 mggkey_multi_process（MMKV 文件）。
+
+    布局（和 um-react 的 MMKVParser / Aaron-gx 的实现一致）：
+      4 字节 LE 的 payload 长度 + 一个前置 varint，然后每条：
+      [varint 32][audioHash 32 字节][varint 容器长][varint ekey 长][ekey]
+    """
+    body = bytearray()
+    body += write_varint(0)  # 前置字典长度（值本身无所谓）
+    for h, ek in entries:
+        body += write_varint(len(h)) + h.encode("ascii")
+        inner = write_varint(len(ek)) + ek.encode("ascii")
+        body += write_varint(len(inner)) + inner
+    return struct.pack("<I", len(body)) + bytes(body)
+
+
 def next_page_iv(seed):
     left = (seed * 0x9EF4) & 0xFFFFFFFF
     right = ((seed // 0xCE26) * 0x7FFFFF07) & 0xFFFFFFFF
@@ -228,6 +259,11 @@ def main():
     ], out_name="KGMusicV3_nohash_plain.db")
     with open(os.path.join(OUT, "KGMusicV3_nohash.db"), "wb") as f:
         f.write(encrypt_pc_database(plain_nohash))
+
+    # 安卓酷狗的 MMKV 密钥文件（root 才能从手机 private 目录拷出来的那个）
+    mmkv = make_kugou_mmkv([(audio_hash, ekey_text)])
+    with open(os.path.join(OUT, "mggkey_multi_process"), "wb") as f:
+        f.write(mmkv)
 
     kgg = make_kgg(audio_hash, audio_cipher)
     with open(os.path.join(OUT, "kgg_v5_test.kgg"), "wb") as f:

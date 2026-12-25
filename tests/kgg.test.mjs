@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decryptKugouDb, loadKggKeys, setKggKeys, clearKggKeys, hasKggKeys, getKggEkey, kggKeyCount } from '../src/decrypt/kggdb.js';
 import { decryptFile, DecryptError } from '../src/decrypt/index.js';
+import { parseMmkvKeys } from '../src/decrypt/mmkv.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const tmp = join(here, 'tmp');
@@ -142,5 +143,26 @@ check(getKggEkey(manifest.audioHash) !== null, '试解成功后会记住这个 h
   const rj = decryptFile(junk, 'kgg_v5_junkhash.kgg');
   check(bytesEqual(rj.audio, expectedAudio), 'hash 带尾随 NUL 也能对上密钥 → 逐字节一致');
 }
+/* 10) 安卓酷狗的 mggkey_multi_process（MMKV 文件）也能读，并能解 .kgg */
+const mmkvBytes = new Uint8Array(readFileSync(join(tmp, 'mggkey_multi_process')));
+let dbPathFailed = false;
+try {
+  await loadKggKeys(mmkvBytes);
+} catch {
+  dbPathFailed = true;
+}
+check(dbPathFailed, 'mggkey 文件走 KGMusicV3.db 解析会失败（所以需要 MMKV 兜底）');
+const mmkvParsed = parseMmkvKeys(mmkvBytes);
+check(mmkvParsed.keys.size === 1, `mggkey（MMKV）解析出 1 条密钥（实际 ${mmkvParsed.keys.size}）`);
+setKggKeys(mmkvParsed.keys);
+const r12 = decryptFile(kgg, 'kgg_v5_test.kgg');
+check(r12.audio.length === expectedAudio.length && bytesEqual(r12.audio, expectedAudio), '用 mggkey 里的 ekey 解 .kgg → 与官方 target 逐字节一致');
+try {
+  parseMmkvKeys(new Uint8Array(512).fill(7));
+  check(false, '乱数据应当报错');
+} catch (e) {
+  check(e instanceof DecryptError && e.code === 'MMKV_NO_KEY', `乱数据 → DecryptError [${e.code}]`);
+}
+
 console.log(`\nKGG v5 测试：通过 ${pass}，失败 ${fail}`);
 if (fail) process.exit(1);

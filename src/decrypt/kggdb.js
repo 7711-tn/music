@@ -259,7 +259,7 @@ function bytesToB64(u8) {
 }
 
 /** hex 文本 → base64 文本（deriveKey 只吃 base64）；不是 hex 就原样返回 */
-function normalizeEkey(s) {
+export function normalizeEkey(s) {
   const t = s.trim();
   if (!/^[0-9a-fA-F]+$/.test(t) || t.length % 2 !== 0) return t;
   let bin = '';

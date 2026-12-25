@@ -58,13 +58,13 @@
               <p class="kgg-status" id="kggStatus">未导入 · .kgg 需要它才能解</p>
             </div>
             <div class="kgg-actions">
-              <button id="kggImportBtn" class="btn ghost" type="button">导入 KGMusicV3.db</button>
+              <button id="kggImportBtn" class="btn ghost" type="button">导入密钥库文件</button>
               <button id="kggFindBtn" class="btn ghost" type="button" hidden>手机里自动找</button>
               <button id="kggClearBtn" class="btn ghost" type="button" hidden>清除</button>
             </div>
           </div>
           <input id="kggDbInput" type="file" hidden />
-          <p class="kgg-hint">电脑酷狗客户端的 <code>KGMusicV3.db</code>（一般在 <code>%APPDATA%\KuGou8\</code>，或酷狗安装目录）→ 发到手机（QQ / 微信的文件传输、数据线都行，放 <code>Download</code> 目录最方便）→ 点上面按钮选中它，就能解 .kgg 了。只在本机解析，不上传。</p>
+          <p class="kgg-hint">两种密钥文件都行：<br>· 安卓酷狗（手机下载的 .kgg 用这个）：<code>mggkey_multi_process</code>，在 <code>/data/data/com.kugou.android/files/mmkv/</code>（应用私有目录，要 root 的文件管理器才能拷出来 → 拷到手机 Download 目录）；<br>· 电脑酷狗：<code>KGMusicV3.db</code>，一般在 <code>%APPDATA%\KuGou8\</code>。<br>点上面按钮选中它就能解 .kgg 了。只在本机解析，不上传。</p>
         </section>
 
         <section class="options">

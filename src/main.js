@@ -5,6 +5,7 @@ import { Filesystem, Directory } from '@capacitor/filesystem';
 import { decryptFile } from './decrypt/index.js';
 import { EXT_LABEL, MIME_BY_EXT } from './decrypt/detect.js';
 import { decodeAudio, encodeWav, encodeMp3 } from './audio/transcode.js';
+import { parseMmkvKeys } from './decrypt/mmkv.js';
 import {
   loadKggKeys,
   setKggKeys,
@@ -625,7 +626,23 @@ if (kggDbInput) {
 }
 
 async function applyKggDb(u8, sourceLabel) {
-  const { keys } = await loadKggKeys(u8);
+  // 两种密钥库都认：
+  //   · 电脑酷狗  KGMusicV3.db            （SQLite，分页 AES 加密）
+  //   · 安卓酷狗  mggkey_multi_process     （MMKV 文件，root 才能从私有目录拷出）
+  let keys = null;
+  let dbErr = null;
+  try {
+    ({ keys } = await loadKggKeys(u8));
+  } catch (e) {
+    dbErr = e;
+  }
+  if (!keys) {
+    try {
+      ({ keys } = parseMmkvKeys(u8));
+    } catch (e2) {
+      throw dbErr || e2;
+    }
+  }
   setKggKeys(keys);
   await saveKggKeysToStorage();
   refreshKggUi();
@@ -633,7 +650,7 @@ async function applyKggDb(u8, sourceLabel) {
   retryFailedKgg();
 }
 
-/* ── 安卓端：在手机存储里自动找 KGMusicV3.db（不靠系统文件选择器） ── */
+/* ── 安卓端：在手机存储里自动找密钥库文件（KGMusicV3.db / mggkey_multi_process） ── */
 
 function b64ToU8(b64) {
   const bin = atob(b64);
@@ -652,13 +669,13 @@ async function findKggDbOnPhone() {
       nb.openSettings();
       return;
     }
-    toast('正在手机里找 KGMusicV3.db …');
+    toast('正在手机里找密钥库文件（KGMusicV3.db / mggkey_multi_process）…');
     if (kggStatus) kggStatus.textContent = '正在手机里查找…';
     const res = JSON.parse(nb.scan() || '{}');
     const list = (res.paths || []).slice().sort((a, b) => (b.mtime || 0) - (a.mtime || 0));
     if (!list.length) {
       refreshKggUi();
-      toast('没找到 KGMusicV3.db，把文件放到 Download 目录再试一次');
+      toast('没找到密钥库文件（KGMusicV3.db / mggkey_multi_process）——把文件放到 Download 目录再试一次');
       return;
     }
     const path = list[0].path;

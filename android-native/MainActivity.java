@@ -25,8 +25,10 @@ import java.util.ArrayDeque;
  * 音匣的 MainActivity。
  *
  * 除了 Capacitor 默认的 BridgeActivity 之外，给网页挂了一个原生小工具 window.NativeDb：
- *   在手机存储里自动找 KGMusicV3.db（系统文件选择器有时会看不到 .db 文件），
- *   并把它读成 base64 交给网页的 loadKggKeys() 解析。
+ *   在手机存储里自动找酷狗密钥库文件：
+ *     · KGMusicV3.db（电脑酷狗）
+ *     · mggkey_multi_process（安卓酷狗，用户自己用 root 文件管理器拷到 Download 的）
+ *   系统文件选择器有时看不到这些文件，所以直接扫。读成 base64 交给网页解析。
  *
  * 读非媒体文件需要「所有文件访问权限」（MANAGE_EXTERNAL_STORAGE），
  * openSettings() 会打开系统里对应这个 App 的授权页。
@@ -93,7 +95,7 @@ public class MainActivity extends BridgeActivity {
             }
         }
 
-        /** 在手机存储里找 KGMusicV3.db，返回 {"granted":bool,"paths":[{"path","size","mtime"}]} */
+        /** 在手机存储里找 KGMusicV3.db / mggkey_multi_process，返回 {"granted":bool,"paths":[...]} */
         @JavascriptInterface
         public String scan() {
             JSONObject out = new JSONObject();
@@ -117,7 +119,7 @@ public class MainActivity extends BridgeActivity {
                         for (File f : kids) {
                             String n = f.getName();
                             if (f.isFile()) {
-                                if (n.equalsIgnoreCase("KGMusicV3.db")) {
+                                if (n.equalsIgnoreCase("KGMusicV3.db") || n.equalsIgnoreCase("mggkey_multi_process")) {
                                     JSONObject it = new JSONObject();
                                     it.put("path", f.getAbsolutePath());
                                     it.put("size", f.length());
@@ -143,7 +145,7 @@ public class MainActivity extends BridgeActivity {
             return out.toString();
         }
 
-        /** 把指定 KGMusicV3.db 读成 base64 返回（失败返回空串） */
+        /** 把指定密钥库文件读成 base64 返回（失败返回空串） */
         @JavascriptInterface
         public String readB64(String path) {
             try {
@@ -151,7 +153,8 @@ public class MainActivity extends BridgeActivity {
                 File f = new File(path);
                 String root = Environment.getExternalStorageDirectory().getAbsolutePath();
                 if (!f.isFile() || !f.getAbsolutePath().startsWith(root)
-                        || !f.getName().equalsIgnoreCase("KGMusicV3.db")) {
+                        || !(f.getName().equalsIgnoreCase("KGMusicV3.db")
+                            || f.getName().equalsIgnoreCase("mggkey_multi_process"))) {
                     return "";
                 }
                 FileInputStream in = new FileInputStream(f);
