@@ -186,16 +186,115 @@ export async function loadKggKeys(rawDb) {
       /* 有些版本可能没有这张表 */
     }
 
+    // ③ 兜底：两张表都读不到时，扫整库所有表，找「一行里同时有 32 位十六进制 hash 和 ekey」的组合。
+    //    不同版本的酷狗可能把密钥换个表/列名存放。
+    let scan = null;
+    if (!keys.size) {
+      scan = scanAllTables(db);
+      for (const [h, k] of scan.keys) keys.set(h, k);
+    }
+
+    const diag = {
+      shareRows,
+      dlRows,
+      tables: scan ? scan.tables : [],
+      scannedKeys: scan ? scan.keys.size : 0,
+      foundIn: scan ? scan.foundIn : [],
+    };
+
     if (!keys.size) {
       throw new DecryptError(
-        `这个 KGMusicV3.db 里没有读到密钥（ShareFileItems ${shareRows} 条、DownloadItem ${dlRows} 条有效行都是空的）。` +
-          '先在电脑酷狗里把要解的歌播放 / 重新下载一遍（密钥才会写进这个库），然后重新导出最新的 KGMusicV3.db 再导入。'
+        `这个 KGMusicV3.db 里没读到密钥。` +
+          `ShareFileItems ${shareRows} 条、DownloadItem ${dlRows} 条，整库扫描也没有找到 hash→key 的行。` +
+          (diag.tables.length ? `（库里的表：${diag.tables.join('，')}）` : '') +
+          ' 先在电脑酷狗里把要解的歌播放 / 重新下载一遍（密钥才会写进这个库），' +
+          '然后**先把酷狗完全退出**（右下角托盘退出，避免还有数据留在 KGMusicV3.db-wal 里）再复制 KGMusicV3.db 导入。',
+        'KGG_DB_NO_KEY'
       );
     }
-    return { keys, total: shareRows + dlRows, imported: keys.size, shareRows, dlRows };
+    return { keys, total: shareRows + dlRows, imported: keys.size, shareRows, dlRows, diag };
   } finally {
     db.close();
   }
+}
+
+/* ───────────── 整库扫描 / 诊断 ───────────── */
+
+const HEX32 = /^[0-9a-fA-F]{32}$/;
+
+/** 把一行里的 text / blob 单元格都转成字符串（blob 按 UTF-8 解码） */
+function cellText(v) {
+  if (typeof v === 'string') return v;
+  if (v instanceof Uint8Array) {
+    try {
+      return new TextDecoder('utf-8').decode(v);
+    } catch {
+      return '';
+    }
+  }
+  return '';
+}
+
+/** 像不像 QQ 音乐那套 ekey（base64 文本，或带 QQMusic EncV2 头） */
+function looksLikeEkey(s) {
+  const t = s.trim();
+  if (t.length < 40) return false;
+  if (t.includes('QQMusic')) return true;
+  return /^[A-Za-z0-9+/=]+$/.test(t) && !/^[0-9a-fA-F]+$/.test(t);
+}
+
+/**
+ * 扫整库：列出每张表的行数，并找「同一行里有 32 位 hex hash + ekey」的行
+ * @returns {{keys: Map<string,string>, tables: string[], foundIn: string[], keysByTable: Object}}
+ */
+function scanAllTables(db) {
+  const keys = new Map();
+  const tables = [];
+  const foundIn = new Set();
+
+  let names = [];
+  try {
+    const r = db.exec("select name from sqlite_master where type = 'table' and name not like 'sqlite_%'");
+    if (r.length) names = r[0].values.map((v) => String(v[0]));
+  } catch {
+    /* ignore */
+  }
+
+  for (const name of names) {
+    const q = '"' + name.replace(/"/g, '""') + '"';
+    let columns = [];
+    let rows = [];
+    try {
+      const info = db.exec(`PRAGMA table_info(${q})`);
+      if (info.length) columns = info[0].values.map((v) => String(v[1]));
+      const r = db.exec(`select * from ${q} limit 50000`);
+      if (r.length) rows = r[0].values;
+    } catch {
+      /* 单张表读失败不影响其它表 */
+    }
+    tables.push(`${name}(${rows.length}行)`);
+    if (!rows.length) continue;
+
+    for (const row of rows) {
+      let hash = null;
+      let ekey = null;
+      for (let i = 0; i < row.length; i++) {
+        const t = cellText(row[i]);
+        if (!t) continue;
+        const s = t.trim();
+        if (!hash && HEX32.test(s)) hash = s.toLowerCase();
+        if (!ekey && looksLikeEkey(s)) ekey = s;
+      }
+      if (hash && ekey && hash !== '0'.repeat(32)) {
+        if (!keys.has(hash)) {
+          keys.set(hash, ekey);
+          foundIn.add(name);
+        }
+      }
+    }
+  }
+
+  return { keys, tables, foundIn: Array.from(foundIn) };
 }
 
 /* ───────────── 密钥表（内存 + IndexedDB 持久化） ───────────── */

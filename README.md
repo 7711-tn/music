@@ -90,6 +90,11 @@ npx cap open android          # 在 Android Studio 里点 Build → Build APK(s)
 
 ## 更新记录
 
+### v1.2.2（2026-12-25）
+- 🧠 **整库扫描兜底**：ShareFileItems、DownloadItem 两张表都读不到密钥时，自动扫描库里所有表的所有列，找「同一行有 32 位 hex hash + ekey」的组合（不同酷狗版本可能把密钥换表/换列名存）
+- 📋 失败提示带诊断：列出库里每张表及行数（例如 `ShareFileItems(0行)、DownloadItem(12行)`），并提示 **先把酷狗完全退出再复制 KGMusicV3.db**（否则最新写入可能还在 `KGMusicV3.db-wal` 里没合并进主库）
+- 测试新增：未知表兜底 + 空库诊断（KGG 测试 24 项）
+
 ### v1.2.1（2026-12-25）
 - 🐞 **修复「导入 KGMusicV3.db 后说没有密钥」**：酷狗会定期把 `ShareFileItems.EncryptionKey` 清空、把密钥回写到
   `DownloadItem.EnKey`（列 `EnHash` / `EnKey`），之前只查了第一张表 → 读到 0 条。

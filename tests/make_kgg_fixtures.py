@@ -178,6 +178,28 @@ def main():
     with open(os.path.join(OUT, "KGMusicV3_dl_plain.expected.db"), "wb") as f:
         f.write(plain_dl)
 
+    # 第三个库：两张已知表都空，密钥被放在另一张「别人没见过」的表里（模拟新版酷狗换表）
+    _p3, plain_alt = build_sqlite([], dl_rows=[("DEADBEEF000000000000000000000001", "", "空")],
+                                  out_name="KGMusicV3_alt_plain.db")
+    con = sqlite3.connect(os.path.join(OUT, "KGMusicV3_alt_plain.db"))
+    con.execute("CREATE TABLE EncryptCache (SongKey TEXT, EncKey TEXT, Extra TEXT)")
+    con.execute("INSERT INTO EncryptCache VALUES (?, ?, ?)",
+                (audio_hash, ekey_text, "this-table-name-is-not-known"))
+    con.commit()
+    con.execute("VACUUM")
+    con.commit()
+    con.close()
+    with open(os.path.join(OUT, "KGMusicV3_alt_plain.db"), "rb") as f:
+        plain_alt = f.read()
+    with open(os.path.join(OUT, "KGMusicV3_alt.db"), "wb") as f:
+        f.write(encrypt_pc_database(plain_alt))
+
+    # 第四个库：所有表都没有任何密钥（模拟「库里根本没密钥」）
+    _p4, plain_empty = build_sqlite([], dl_rows=[("DEADBEEF000000000000000000000009", "", "空")],
+                                    out_name="KGMusicV3_empty_plain.db")
+    with open(os.path.join(OUT, "KGMusicV3_empty.db"), "wb") as f:
+        f.write(encrypt_pc_database(plain_empty))
+
     kgg = make_kgg(audio_hash, audio_cipher)
     with open(os.path.join(OUT, "kgg_v5_test.kgg"), "wb") as f:
         f.write(kgg)

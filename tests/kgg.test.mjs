@@ -87,5 +87,25 @@ setKggKeys(dlParsed.keys);
 const res2 = decryptFile(kgg, 'kgg_v5_test.kgg');
 check(res2.audio.length === expectedAudio.length && bytesEqual(res2.audio, expectedAudio), '用 DownloadItem 的 ekey 解 .kgg → 与官方 target 逐字节一致');
 
+/* 8) 两张已知表都空、密钥藏在未知表里 → 整库扫描兜底 */
+const altDb = new Uint8Array(readFileSync(join(tmp, 'KGMusicV3_alt.db')));
+const altParsed = await loadKggKeys(altDb);
+check(altParsed.keys.size === 1, `未知表兜底：整库扫描找到 1 条密钥（实际 ${altParsed.keys.size}）`);
+check(altParsed.diag.foundIn.includes('EncryptCache'), `foundIn 指向 EncryptCache（实际 ${altParsed.diag.foundIn.join(',')}）`);
+setKggKeys(altParsed.keys);
+const res3 = decryptFile(kgg, 'kgg_v5_test.kgg');
+check(res3.audio.length === expectedAudio.length && bytesEqual(res3.audio, expectedAudio), '用未知表里的 ekey 解 .kgg → 与官方 target 逐字节一致');
+
+/* 9) 完全没密钥的库：错误信息要带诊断（表清单 + -wal 提示） */
+const emptyDb = new Uint8Array(readFileSync(join(tmp, 'KGMusicV3_empty.db')));
+try {
+  await loadKggKeys(emptyDb);
+  check(false, '空库应当报错');
+} catch (e) {
+  check(e instanceof DecryptError && e.code === 'KGG_DB_NO_KEY', `空库 → DecryptError [${e.code}]`);
+  check(e.message.includes('ShareFileItems'), '诊断信息含 ShareFileItems 表名');
+  check(e.message.includes('-wal'), '诊断信息提示 -wal');
+}
+
 console.log(`\nKGG v5 测试：通过 ${pass}，失败 ${fail}`);
 if (fail) process.exit(1);
