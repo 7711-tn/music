@@ -200,6 +200,35 @@ def main():
     with open(os.path.join(OUT, "KGMusicV3_empty.db"), "wb") as f:
         f.write(encrypt_pc_database(plain_empty))
 
+    # 第五个库：表名按账号分表（ShareFileItems_1134550567 之类），且 ekey 是 hex 编码
+    _p5, _ = build_sqlite([], dl_rows=[("DEADBEEF000000000000000000000001", "", "空")],
+                          out_name="KGMusicV3_suffix_plain.db")
+    con = sqlite3.connect(os.path.join(OUT, "KGMusicV3_suffix_plain.db"))
+    con.execute("CREATE TABLE ShareFileItems_1134550567 (EncryptionKeyId TEXT, EncryptionKey TEXT)")
+    con.execute("INSERT INTO ShareFileItems_1134550567 VALUES (?, ?)", (audio_hash, ekey_text))
+    con.commit()
+    con.execute("VACUUM")
+    con.commit()
+    con.close()
+    with open(os.path.join(OUT, "KGMusicV3_suffix_plain.db"), "rb") as f:
+        plain_suffix = f.read()
+    with open(os.path.join(OUT, "KGMusicV3_suffix.db"), "wb") as f:
+        f.write(encrypt_pc_database(plain_suffix))
+
+    # 第六个库：ekey 存成 hex 文本（不是 base64）
+    ekey_hex = base64.b64decode(ekey_text).hex()
+    _p6, plain_hex = build_sqlite([(audio_hash, ekey_hex, "测试歌曲.kgg", 66000)],
+                                  out_name="KGMusicV3_hex_plain.db")
+    with open(os.path.join(OUT, "KGMusicV3_hex.db"), "wb") as f:
+        f.write(encrypt_pc_database(plain_hex))
+
+    # 第七个库：有 ekey，但 EncryptionKeyId 与文件头的 AudioHash 对不上（换过账号 / id 写法不同）
+    _p7, plain_nohash = build_sqlite([
+        ("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", ekey_text, "测试歌曲.kgg", 66000),
+    ], out_name="KGMusicV3_nohash_plain.db")
+    with open(os.path.join(OUT, "KGMusicV3_nohash.db"), "wb") as f:
+        f.write(encrypt_pc_database(plain_nohash))
+
     kgg = make_kgg(audio_hash, audio_cipher)
     with open(os.path.join(OUT, "kgg_v5_test.kgg"), "wb") as f:
         f.write(kgg)

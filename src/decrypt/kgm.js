@@ -4,7 +4,7 @@ import md5 from 'js-md5';
 import { DecryptError } from './errors.js';
 import { KGM_MAGIC, VPR_MAGIC, matchMagic } from './detect.js';
 import { deriveKey, makeCipher } from './qmc.js';
-import { hasKggKeys, getKggEkey } from './kggdb.js';
+import { hasKggKeys, getKggEkey, getKggCandidates, rememberKggKey } from './kggdb.js';
 
 const utf8 = new TextDecoder('utf-8');
 const utf8Enc = new TextEncoder();
@@ -96,7 +96,15 @@ function decryptKgmV5(u8, dv, audioOffset, len) {
   if (hashLen <= 0 || hashLen > 256 || 0x48 + hashLen > len) throw new DecryptError('KGG 音频哈希非法');
   const audioHash = utf8.decode(u8.subarray(0x48, 0x48 + hashLen));
 
-  const ekey = getKggEkey(audioHash);
+  if (audioOffset < 0x48 || audioOffset > len) throw new DecryptError('KGG 音频偏移非法');
+
+  let ekey = getKggEkey(audioHash);
+  if (!ekey) {
+    // 库里的 hash 对不上（换过账号 / 表名变了 / hash 写法不同）：
+    // 拿库里所有「疑似 ekey」逐个试 —— 解开头几个字节，看是不是音频魔数。
+    ekey = tryCandidates(u8.subarray(audioOffset, Math.min(len, audioOffset + 64)));
+    if (ekey) rememberKggKey(audioHash, ekey);
+  }
   if (!ekey) {
     throw new DecryptError(
       `密钥库里没有这首歌的密钥（audioHash=${audioHash}）。
@@ -111,8 +119,36 @@ function decryptKgmV5(u8, dv, audioOffset, len) {
     throw new DecryptError(`密钥库里的密钥解析失败：${e?.message || e}`, 'KGG_BAD_KEY');
   }
 
-  if (audioOffset < 0x48 || audioOffset > len) throw new DecryptError('KGG 音频偏移非法');
   const audio = u8.slice(audioOffset);
   cipher.decrypt(audio, 0);
   return { audio, audioHash };
+}
+
+/** 开头像不像一个真实音频文件 */
+function looksLikeAudio(head) {
+  if (head.length < 4) return false;
+  const b = head;
+  if (b[0] === 0x66 && b[1] === 0x4c && b[2] === 0x61 && b[3] === 0x43) return true; // fLaC
+  if (b[0] === 0x49 && b[1] === 0x44 && b[2] === 0x33) return true; // ID3
+  if (b[0] === 0x4f && b[1] === 0x67 && b[2] === 0x67 && b[3] === 0x53) return true; // OggS
+  if (b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46) return true; // RIFF
+  if (b[0] === 0xff && (b[1] & 0xe0) === 0xe0) return true; // MP3 帧同步
+  return false;
+}
+
+/** 用库里所有疑似 ekey 逐个试解音频开头，成功就返回这个 ekey */
+function tryCandidates(sample) {
+  const cands = getKggCandidates();
+  if (!cands || !cands.length) return null;
+  for (const c of cands) {
+    try {
+      const cipher = makeCipher(deriveKey(utf8Enc.encode(c)));
+      const buf = sample.slice();
+      cipher.decrypt(buf, 0);
+      if (looksLikeAudio(buf)) return c;
+    } catch {
+      /* 这个候选不行，试下一个 */
+    }
+  }
+  return null;
 }

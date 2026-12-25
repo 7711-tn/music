@@ -107,5 +107,31 @@ try {
   check(e.message.includes('-wal'), '诊断信息提示 -wal');
 }
 
+/* 9) 表名按账号分表（ShareFileItems_1134550567）→ 整库扫描兜底能认 */
+const sufDb = new Uint8Array(readFileSync(join(tmp, 'KGMusicV3_suffix.db')));
+const sufParsed = await loadKggKeys(sufDb);
+check(sufParsed.keys.size === 1, `分表名兜底：找到 1 条密钥（实际 ${sufParsed.keys.size}）`);
+check(sufParsed.diag.foundIn.some((t) => t.startsWith('ShareFileItems_')), `foundIn 指向 ShareFileItems_xxx（实际 ${sufParsed.diag.foundIn.join(',')}）`);
+setKggKeys(sufParsed.keys);
+const r9 = decryptFile(kgg, 'kgg_v5_test.kgg');
+check(bytesEqual(r9.audio, expectedAudio), '用分表里的 ekey 解 .kgg → 逐字节一致');
+
+/* 10) ekey 存成 hex 文本 */
+const hexDb = new Uint8Array(readFileSync(join(tmp, 'KGMusicV3_hex.db')));
+const hexParsed = await loadKggKeys(hexDb);
+check(hexParsed.keys.size === 1, `hex ekey：解析出 1 条（实际 ${hexParsed.keys.size}）`);
+setKggKeys(hexParsed.keys);
+const r10 = decryptFile(kgg, 'kgg_v5_test.kgg');
+check(bytesEqual(r10.audio, expectedAudio), '用 hex 形式的 ekey 解 .kgg → 逐字节一致');
+
+/* 11) hash 对不上，但库里有 ekey → 按候选 ekey 试解 */
+const nohDb = new Uint8Array(readFileSync(join(tmp, 'KGMusicV3_nohash.db')));
+const nohParsed = await loadKggKeys(nohDb);
+check(nohParsed.diag.candidates >= 1, `候选 ekey 已收集（${nohParsed.diag.candidates} 条）`);
+setKggKeys(nohParsed.keys);
+const r11 = decryptFile(kgg, 'kgg_v5_test.kgg');
+check(bytesEqual(r11.audio, expectedAudio), 'hash 对不上时按候选试解 → 逐字节一致');
+check(getKggEkey(manifest.audioHash) !== null, '试解成功后会记住这个 hash→ekey');
+
 console.log(`\nKGG v5 测试：通过 ${pass}，失败 ${fail}`);
 if (fail) process.exit(1);

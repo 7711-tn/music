@@ -158,7 +158,7 @@ export async function loadKggKeys(rawDb) {
         const row = stmt.get();
         dlRows++;
         const id = String(row[0] ?? '').trim().toLowerCase();
-        const ekey = String(row[1] ?? '').trim();
+        const ekey = normalizeEkey(String(row[1] ?? ''));
         if (!id || !ekey || id === '0'.repeat(32)) continue;
         keys.set(id, ekey);
       }
@@ -177,7 +177,7 @@ export async function loadKggKeys(rawDb) {
         const row = stmt.get();
         shareRows++;
         const id = String(row[0] ?? '').trim().toLowerCase();
-        const ekey = String(row[1] ?? '').trim();
+        const ekey = normalizeEkey(String(row[1] ?? ''));
         if (!id || !ekey) continue;
         keys.set(id, ekey);
       }
@@ -186,26 +186,27 @@ export async function loadKggKeys(rawDb) {
       /* 有些版本可能没有这张表 */
     }
 
-    // ③ 兜底：两张表都读不到时，扫整库所有表，找「一行里同时有 32 位十六进制 hash 和 ekey」的组合。
-    //    不同版本的酷狗可能把密钥换个表/列名存放。
-    let scan = null;
-    if (!keys.size) {
-      scan = scanAllTables(db);
-      for (const [h, k] of scan.keys) keys.set(h, k);
-    }
+    // ③ 不同版本的酷狗可能把密钥换个表名/列名存放（比如按账号分表 ShareFileItems_<uid>），
+    //    所以再扫一遍整库所有表：找「一行里同时有 32 位 hex hash + ekey」的键，同时收集所有
+    //    疑似 ekey 的字符串（给「按候选密钥试解」兜底用 —— 就算 hash 对不上也能试出来）。
+    const scan = scanAllTables(db);
+    for (const [h, k] of scan.keys) if (!keys.has(h)) keys.set(h, k);
+    ekeyCandidates = scan.candidates.slice();
 
     const diag = {
       shareRows,
       dlRows,
-      tables: scan ? scan.tables : [],
-      scannedKeys: scan ? scan.keys.size : 0,
-      foundIn: scan ? scan.foundIn : [],
+      tables: scan.tables,
+      scannedKeys: scan.keys.size,
+      foundIn: scan.foundIn,
+      candidates: ekeyCandidates.length,
     };
 
     if (!keys.size) {
       throw new DecryptError(
         `这个 KGMusicV3.db 里没读到密钥。` +
-          `ShareFileItems ${shareRows} 条、DownloadItem ${dlRows} 条，整库扫描也没有找到 hash→key 的行。` +
+          `ShareFileItems ${shareRows} 条、DownloadItem ${dlRows} 条，整库扫描也没找到 hash→key 的行` +
+          `（疑似 ekey 字符串 ${diag.candidates} 条）。` +
           (diag.tables.length ? `（库里的表：${diag.tables.join('，')}）` : '') +
           ' 先在电脑酷狗里把要解的歌播放 / 重新下载一遍（密钥才会写进这个库），' +
           '然后**先把酷狗完全退出**（右下角托盘退出，避免还有数据留在 KGMusicV3.db-wal 里）再复制 KGMusicV3.db 导入。',
@@ -235,12 +236,22 @@ function cellText(v) {
   return '';
 }
 
-/** 像不像 QQ 音乐那套 ekey（base64 文本，或带 QQMusic EncV2 头） */
+/** 像不像 QQ 音乐那套 ekey（base64 文本，或带 QQMusic EncV2 头，或 hex 文本） */
 function looksLikeEkey(s) {
   const t = s.trim();
   if (t.length < 40) return false;
   if (t.includes('QQMusic')) return true;
-  return /^[A-Za-z0-9+/=]+$/.test(t) && !/^[0-9a-fA-F]+$/.test(t);
+  if (/^[0-9a-fA-F]+$/.test(t)) return t.length >= 64 && t.length % 2 === 0; // hex 编码的 ekey
+  return /^[A-Za-z0-9+/=]+$/.test(t);
+}
+
+/** hex 文本 → base64 文本（deriveKey 只吃 base64）；不是 hex 就原样返回 */
+function normalizeEkey(s) {
+  const t = s.trim();
+  if (!/^[0-9a-fA-F]+$/.test(t) || t.length % 2 !== 0) return t;
+  let bin = '';
+  for (let i = 0; i < t.length; i += 2) bin += String.fromCharCode(parseInt(t.substr(i, 2), 16));
+  return btoa(bin);
 }
 
 /**
@@ -251,6 +262,14 @@ function scanAllTables(db) {
   const keys = new Map();
   const tables = [];
   const foundIn = new Set();
+  const seenCand = new Set();
+  const candidates = [];
+  const addCand = (v) => {
+    if (!seenCand.has(v) && candidates.length < 500) {
+      seenCand.add(v);
+      candidates.push(v);
+    }
+  };
 
   let names = [];
   try {
@@ -283,7 +302,11 @@ function scanAllTables(db) {
         if (!t) continue;
         const s = t.trim();
         if (!hash && HEX32.test(s)) hash = s.toLowerCase();
-        if (!ekey && looksLikeEkey(s)) ekey = s;
+        if (looksLikeEkey(s)) {
+          const ek = normalizeEkey(s);
+          addCand(ek);
+          if (!ekey) ekey = ek;
+        }
       }
       if (hash && ekey && hash !== '0'.repeat(32)) {
         if (!keys.has(hash)) {
@@ -294,19 +317,32 @@ function scanAllTables(db) {
     }
   }
 
-  return { keys, tables, foundIn: Array.from(foundIn) };
+  return { keys, tables, foundIn: Array.from(foundIn), candidates };
 }
 
 /* ───────────── 密钥表（内存 + IndexedDB 持久化） ───────────── */
 
 let ekeyMap = null;
+let ekeyCandidates = [];
 
 export function setKggKeys(map) {
   ekeyMap = map;
 }
 
+/** 库里的疑似 ekey（按候选试解用） */
+export function getKggCandidates() {
+  return ekeyCandidates;
+}
+
+/** 试解成功后：把这个 ekey 记到当前 audioHash 名下 */
+export function rememberKggKey(hash, ekey) {
+  if (!ekeyMap) ekeyMap = new Map();
+  ekeyMap.set(String(hash).trim().toLowerCase(), ekey);
+}
+
 export function clearKggKeys() {
   ekeyMap = null;
+  ekeyCandidates = [];
 }
 
 export function hasKggKeys() {
@@ -328,6 +364,7 @@ export function getKggEkey(audioHash) {
 const IDB_NAME = 'yinxia-kgg';
 const IDB_STORE = 'kv';
 const IDB_KEY = 'kekys';
+const IDB_CANDS = 'cands';
 
 function idbOpen() {
   return new Promise((resolve, reject) => {
@@ -346,6 +383,7 @@ export async function saveKggKeysToStorage() {
     await new Promise((resolve, reject) => {
       const tx = idb.transaction(IDB_STORE, 'readwrite');
       tx.objectStore(IDB_STORE).put(Array.from(ekeyMap), IDB_KEY);
+      tx.objectStore(IDB_STORE).put(ekeyCandidates.slice(0, 200), IDB_CANDS);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
@@ -358,13 +396,18 @@ export async function saveKggKeysToStorage() {
 export async function loadKggKeysFromStorage() {
   try {
     const idb = await idbOpen();
-    const pairs = await new Promise((resolve, reject) => {
+    const got = await new Promise((resolve, reject) => {
       const tx = idb.transaction(IDB_STORE, 'readonly');
-      const req = tx.objectStore(IDB_STORE).get(IDB_KEY);
-      req.onsuccess = () => resolve(req.result || null);
-      req.onerror = () => reject(req.error);
+      const st = tx.objectStore(IDB_STORE);
+      const req = st.get(IDB_KEY);
+      const req2 = st.get(IDB_CANDS);
+      let pairs = null, cands = null;
+      tx.oncomplete = () => resolve({ pairs: req.result || null, cands: req2.result || null });
+      tx.onerror = () => reject(tx.error);
     });
     idb.close();
+    const { pairs, cands } = got || {};
+    if (Array.isArray(cands) && cands.length) ekeyCandidates = cands;
     if (Array.isArray(pairs) && pairs.length) {
       ekeyMap = new Map(pairs);
       return true;
@@ -377,11 +420,13 @@ export async function loadKggKeysFromStorage() {
 
 export async function clearKggKeysStorage() {
   ekeyMap = null;
+  ekeyCandidates = [];
   try {
     const idb = await idbOpen();
     await new Promise((resolve) => {
       const tx = idb.transaction(IDB_STORE, 'readwrite');
       tx.objectStore(IDB_STORE).delete(IDB_KEY);
+      tx.objectStore(IDB_STORE).delete(IDB_CANDS);
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
     });
