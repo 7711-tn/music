@@ -69,11 +69,19 @@ jobs:
           print('patched AndroidManifest.xml')
           PY
 
+      - name: Patch signing config（固定签名密钥 + 版本号）
+        run: python3 tools/patch_android.py
+
       - name: Build debug APK
         working-directory: android
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
+
+      - name: Show APK signature（核对固定证书指纹）
+        run: |
+          APKSIGNER="$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)"
+          "$APKSIGNER" verify --print-certs android/app/build/outputs/apk/debug/app-debug.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4

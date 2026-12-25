@@ -67,8 +67,11 @@ npm run preview -- --host        # 终端会打印本机和局域网地址
 > `platforms;android-36` / `build-tools;36.0.0`。**不要**加 `android-actions/setup-android@v3`：新版 cmdline-tools 已废弃
 > `tools` 包，该 action 会死在 `Failed to find package 'tools'`。（实测踩过这个坑）
 >
-> 这是 **debug 签名**的 APK，适合自己用。要上架分发的话，请自己生成正式签名（keystore），
-> 在 `android/app/build.gradle` 里配置 `signingConfigs` 后执行 `./gradlew assembleRelease`（需要把 `android/` 目录提交或自己本地生成）。
+> **固定签名密钥（v1.1.1 起）**：仓库里带了 `keystore/yinxia.p12`，CI 里 `tools/patch_android.py` 会在生成的
+> `android/app/build.gradle` 里加 `signingConfigs.stable`（PKCS12，别名 `yinxia`，口令 `yinxia123`）并让 debug / release 都用它。
+> 因此**每次构建出来的 APK 签名一致**，可以覆盖安装升级，不用再卸载重装。
+> 之前装过 v1.1.0 或更早版本的，因为用的是临时 debug 签名，**这一次需要先卸载一次**；从 v1.1.1 起就不用了。
+> 构建日志里会打印 `apksigner verify --print-certs`，可核对证书 SHA-256 指纹（当前固定为 `0dc40a40…30673a`）。
 
 想在本机打包（需要 Android Studio 2025.2+ / JDK 21 / Android SDK 36）：
 
@@ -84,6 +87,17 @@ npx cap open android          # 在 Android Studio 里点 Build → Build APK(s)
 在系统「文件管理 → 文档」里能看到，录音机 / 播放器可以直接选。
 
 ---
+
+## 更新记录
+
+### v1.1.1（2026-12-25）
+- 🔑 **固定签名密钥**：仓库自带 `keystore/yinxia.p12`（CI 的 `tools/patch_android.py` 给生成的 `android/app/build.gradle` 加 `signingConfigs.stable`），
+  以后每次构建的 APK 签名都一致 → 直接覆盖安装升级，不用再卸载。装过旧版（≤ v1.1.0）的需先卸载一次。
+- 版本号 `versionCode 2 / versionName 1.1.1`
+
+### v1.1.0（2026-12-25）
+- 支持导入酷狗 `KGMusicV3.db` 解 `.kgg`（KGM v5）
+- 页面新增「酷狗密钥库」卡片（导入 / 清除 / 状态 / 失败项重试），密钥库存本地 IndexedDB
 
 ## 三、网页端本地开发
 
@@ -109,7 +123,7 @@ npm run preview    # 本地预览 dist
 
 | 问题 | 说明 |
 |---|---|
-| `.kgg` 能不能解？ | 能。点页面上「酷狗密钥库 → 导入 KGMusicV3.db」，选电脑酷狗客户端的 `KGMusicV3.db`（一般 `%APPDATA%\KuGou8\KGMusicV3.db`，或酷狗安装目录下）。导入后会自动把之前失败的 `.kgg` 重解；解密后这个密钥库会存在本机浏览器里，下次打开还在 |
+| `.kgg` 能不能解？ | 能。详细步骤：<br>1. 先在**电脑**的酷狗客户端里把这首歌下载好（`.kgg` 就是这么来的，密钥也才会写进库）；<br>2. 找到电脑上的 `KGMusicV3.db`：一般在 `%APPDATA%\KuGou8\KGMusicV3.db`（也可以在资源管理器地址栏输入 `%APPDATA%` 找 `KuGou8` 文件夹；或酷狗安装目录下搜索 `KGMusicV3.db`）；<br>3. 把这个文件拷到**手机**：用微信/QQ 发「文件」给自己、数据线，或传到网盘再下载——**放到手机的 `Download` 目录最省事**；<br>4. 手机打开音匣 → 点「酷狗密钥库」卡片上的「**导入 KGMusicV3.db**」→ 在系统文件选择器里找到手机 `Download` 里那个 `KGMusicV3.db` → 选中；<br>5. 显示「已导入 · N 条密钥」后，之前失败的 `.kgg` 会自动重解，新加的 `.kgg` 也直接能解。<br>若提示「密钥库里没有这首歌的密钥」：这份库和你下载这首歌时用的酷狗账号/电脑不一致，在电脑酷狗重新下载一次再导出最新的库。密钥库只在本机解析（不上传），存在浏览器/App 本地，下次打开仍在 |
 | QQ 音乐 `.mflac` / `.mgg` / `.qmcflac` 能解吗？ | 能。需要文件尾部带着密钥（官方客户端下载的正常都带），解完会从 ID3 / Vorbis Comment 读出歌名、歌手、专辑 |
 | QQ 音乐提示 `STag` / `musicex` | `STag` 文件里没带密钥；`musicex` 是更新的格式，密钥存在 QQ 音乐客户端的本地数据库（mmkv）里，手机/离线解不了，需电脑端 unlock-music CLI 指定 mmkv 处理 |
 | 提示「无法解码 … 不支持转码」 | 解码器不支持该原始格式（如 APE），请改用「原格式」保存 |

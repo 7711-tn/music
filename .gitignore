@@ -7,3 +7,5 @@ android/
 keystore.properties
 .DS_Store
 Thumbs.db
+# 例外：固定签名密钥（个人自用 App，故意随仓库保存，保证每次构建签名一致）
+!keystore/yinxia.p12
