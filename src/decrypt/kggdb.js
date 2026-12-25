@@ -191,7 +191,14 @@ export async function loadKggKeys(rawDb) {
     //    疑似 ekey 的字符串（给「按候选密钥试解」兜底用 —— 就算 hash 对不上也能试出来）。
     const scan = scanAllTables(db);
     for (const [h, k] of scan.keys) if (!keys.has(h)) keys.set(h, k);
-    ekeyCandidates = scan.candidates.slice();
+
+    // 候选 ekey：扫描时认出的「像 ekey」的字符串 + 已读到的所有 key 值（不管长相）
+    const candSet = new Set(scan.candidates);
+    for (const v of keys.values()) {
+      const t = String(v).trim();
+      if (t.length >= 16) candSet.add(t);
+    }
+    ekeyCandidates = Array.from(candSet).slice(0, 500);
 
     const diag = {
       shareRows,
@@ -243,6 +250,12 @@ function looksLikeEkey(s) {
   if (t.includes('QQMusic')) return true;
   if (/^[0-9a-fA-F]+$/.test(t)) return t.length >= 64 && t.length % 2 === 0; // hex 编码的 ekey
   return /^[A-Za-z0-9+/=]+$/.test(t);
+}
+
+function bytesToB64(u8) {
+  let bin = '';
+  for (let i = 0; i < u8.length; i++) bin += String.fromCharCode(u8[i]);
+  return btoa(bin);
 }
 
 /** hex 文本 → base64 文本（deriveKey 只吃 base64）；不是 hex 就原样返回 */
@@ -298,7 +311,12 @@ function scanAllTables(db) {
       let hash = null;
       let ekey = null;
       for (let i = 0; i < row.length; i++) {
-        const t = cellText(row[i]);
+        const raw = row[i];
+        if (raw instanceof Uint8Array && raw.length >= 32) {
+          // 二进制 blob：可能是 ekey 原文或它的 base64 文本
+          try { addCand(bytesToB64(raw)); } catch { /* ignore */ }
+        }
+        const t = cellText(raw);
         if (!t) continue;
         const s = t.trim();
         if (!hash && HEX32.test(s)) hash = s.toLowerCase();

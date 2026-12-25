@@ -98,17 +98,22 @@ function decryptKgmV5(u8, dv, audioOffset, len) {
 
   if (audioOffset < 0x48 || audioOffset > len) throw new DecryptError('KGG 音频偏移非法');
 
-  let ekey = getKggEkey(audioHash);
+  // 文件头里的 hash 可能带尾随字符 / 大小写各异 → 取出其中的 32 位 hex 来查
+  const m32 = audioHash.match(/[0-9a-fA-F]{32}/);
+  const hashKey = (m32 ? m32[0] : audioHash).toLowerCase();
+
+  let ekey = getKggEkey(hashKey);
   if (!ekey) {
     // 库里的 hash 对不上（换过账号 / 表名变了 / hash 写法不同）：
     // 拿库里所有「疑似 ekey」逐个试 —— 解开头几个字节，看是不是音频魔数。
     ekey = tryCandidates(u8.subarray(audioOffset, Math.min(len, audioOffset + 64)));
-    if (ekey) rememberKggKey(audioHash, ekey);
+    if (ekey) rememberKggKey(hashKey, ekey);
   }
   if (!ekey) {
     throw new DecryptError(
       `密钥库里没有这首歌的密钥（audioHash=${audioHash}）。
-可能这份 KGMusicV3.db 不是下载这首歌时用的酷狗账号/电脑；在电脑酷狗里把这首歌重新下载或播放一次后再导出 KGMusicV3.db。`,
+已用库里的 ${getKggCandidates().length} 条候选 ekey 逐个试过，都不匹配。` +
+        `可能这份 KGMusicV3.db 不是下载这首歌时用的酷狗账号/电脑；在电脑酷狗里把这首歌重新下载或播放一次后再导出 KGMusicV3.db。`,
       'KGG_KEY_MISSING'
     );
   }
@@ -136,18 +141,37 @@ function looksLikeAudio(head) {
   return false;
 }
 
+/** 同一个候选 ekey 的几种可能写法：原样 / hex 转 base64 / 原始字节再 base64 */
+function ekeyVariants(c) {
+  const out = [c];
+  const t = c.trim();
+  if (/^[0-9a-fA-F]+$/.test(t) && t.length % 2 === 0 && t.length >= 64) {
+    let bin = '';
+    for (let i = 0; i < t.length; i += 2) bin += String.fromCharCode(parseInt(t.substr(i, 2), 16));
+    out.push(btoa(bin));
+  }
+  try {
+    out.push(btoa(t));
+  } catch {
+    /* 非 latin1 的字符就不能当字节 */
+  }
+  return out;
+}
+
 /** 用库里所有疑似 ekey 逐个试解音频开头，成功就返回这个 ekey */
 function tryCandidates(sample) {
   const cands = getKggCandidates();
   if (!cands || !cands.length) return null;
   for (const c of cands) {
-    try {
-      const cipher = makeCipher(deriveKey(utf8Enc.encode(c)));
-      const buf = sample.slice();
-      cipher.decrypt(buf, 0);
-      if (looksLikeAudio(buf)) return c;
-    } catch {
-      /* 这个候选不行，试下一个 */
+    for (const v of ekeyVariants(c)) {
+      try {
+        const cipher = makeCipher(deriveKey(utf8Enc.encode(v)));
+        const buf = sample.slice();
+        cipher.decrypt(buf, 0);
+        if (looksLikeAudio(buf)) return v;
+      } catch {
+        /* 这个候选不行，试下一个 */
+      }
     }
   }
   return null;

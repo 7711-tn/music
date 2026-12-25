@@ -133,5 +133,14 @@ const r11 = decryptFile(kgg, 'kgg_v5_test.kgg');
 check(bytesEqual(r11.audio, expectedAudio), 'hash 对不上时按候选试解 → 逐字节一致');
 check(getKggEkey(manifest.audioHash) !== null, '试解成功后会记住这个 hash→ekey');
 
+/* 12) 文件头 hash 带尾随 NUL → 归一化后仍能查到 */
+{
+  const dbPlain = new Uint8Array(readFileSync(join(tmp, 'KGMusicV3.db')));
+  const parsed = await loadKggKeys(dbPlain);
+  setKggKeys(parsed.keys);
+  const junk = new Uint8Array(readFileSync(join(tmp, 'kgg_v5_junkhash.kgg')));
+  const rj = decryptFile(junk, 'kgg_v5_junkhash.kgg');
+  check(bytesEqual(rj.audio, expectedAudio), 'hash 带尾随 NUL 也能对上密钥 → 逐字节一致');
+}
 console.log(`\nKGG v5 测试：通过 ${pass}，失败 ${fail}`);
 if (fail) process.exit(1);

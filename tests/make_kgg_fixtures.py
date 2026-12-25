@@ -235,6 +235,11 @@ def main():
     with open(os.path.join(OUT, "kgg_v5_test.expected.bin"), "wb") as f:
         f.write(audio_plain)
 
+    # 哈希带尾随 NUL / 大写的 kgg（真实文件里偶尔会这样）
+    kgg_junk = make_kgg(audio_hash + "\x00", audio_cipher)
+    with open(os.path.join(OUT, "kgg_v5_junkhash.kgg"), "wb") as f:
+        f.write(kgg_junk)
+
     # 再做一个「哈希在库里查不到」的 kgg
     kgg_missing = make_kgg("00000000000000000000000000000000", audio_cipher)
     with open(os.path.join(OUT, "kgg_v5_missing.kgg"), "wb") as f:
