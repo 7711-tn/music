@@ -35,6 +35,7 @@ const kggStatus = $('#kggStatus');
 const kggImportBtn = $('#kggImportBtn');
 const kggClearBtn = $('#kggClearBtn');
 const kggDbInput = $('#kggDbInput');
+const kggFindBtn = $('#kggFindBtn');
 
 if (isNative) envPill.textContent = '安卓版 · 本地处理';
 
@@ -615,18 +616,74 @@ if (kggDbInput) {
     if (kggStatus) kggStatus.textContent = '正在解析密钥库…';
     try {
       const u8 = new Uint8Array(await f.arrayBuffer());
-      const { keys } = await loadKggKeys(u8);
-      setKggKeys(keys);
-      await saveKggKeysToStorage();
-      refreshKggUi();
-      toast(`已导入 ${keys.size} 条密钥，可解 .kgg 了`);
-      retryFailedKgg();
+      await applyKggDb(u8, '');
     } catch (err) {
       if (kggStatus) kggStatus.textContent = old;
       toast('导入失败：' + (err?.message || '未知错误'));
     }
   });
 }
+
+async function applyKggDb(u8, sourceLabel) {
+  const { keys } = await loadKggKeys(u8);
+  setKggKeys(keys);
+  await saveKggKeysToStorage();
+  refreshKggUi();
+  toast(`已导入 ${keys.size} 条密钥${sourceLabel ? '（' + sourceLabel + '）' : ''}，可解 .kgg 了`);
+  retryFailedKgg();
+}
+
+/* ── 安卓端：在手机存储里自动找 KGMusicV3.db（不靠系统文件选择器） ── */
+
+function b64ToU8(b64) {
+  const bin = atob(b64);
+  const u8 = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i) & 0xff;
+  return u8;
+}
+
+async function findKggDbOnPhone() {
+  const nb = window.NativeDb;
+  if (!nb) return;
+  try {
+    const st = JSON.parse(nb.state() || '{}');
+    if (!st.granted) {
+      toast('请在系统设置里开启「所有文件访问权限」，回来再点一次');
+      nb.openSettings();
+      return;
+    }
+    toast('正在手机里找 KGMusicV3.db …');
+    if (kggStatus) kggStatus.textContent = '正在手机里查找…';
+    const res = JSON.parse(nb.scan() || '{}');
+    const list = (res.paths || []).slice().sort((a, b) => (b.mtime || 0) - (a.mtime || 0));
+    if (!list.length) {
+      refreshKggUi();
+      toast('没找到 KGMusicV3.db，把文件放到 Download 目录再试一次');
+      return;
+    }
+    const path = list[0].path;
+    const b64 = nb.readB64(path);
+    if (!b64) {
+      refreshKggUi();
+      toast('读取失败：' + path);
+      return;
+    }
+    await applyKggDb(b64ToU8(b64), path.split('/').pop());
+  } catch (err) {
+    refreshKggUi();
+    toast('查找失败：' + (err?.message || err));
+  }
+}
+
+if (kggFindBtn) {
+  if (isNative && window.NativeDb) {
+    kggFindBtn.hidden = false;
+    kggFindBtn.addEventListener('click', findKggDbOnPhone);
+  } else {
+    kggFindBtn.hidden = true;
+  }
+}
+
 
 if (kggClearBtn) {
   kggClearBtn.addEventListener('click', async () => {

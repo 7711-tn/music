@@ -90,6 +90,13 @@ npx cap open android          # 在 Android Studio 里点 Build → Build APK(s)
 
 ## 更新记录
 
+### v1.2.0（2026-12-25）
+- 🔍 **「手机里自动找」KGMusicV3.db**：安卓版密钥库卡片新增一个按钮 —— 不用系统文件选择器（有些机型的选择器里看不到 `.db` 文件），
+  App 自己扫手机存储找 `KGMusicV3.db` 并读取。首次会引导去开「所有文件访问权限」（清单里加了 `MANAGE_EXTERNAL_STORAGE`）。
+  实现：`android-native/MainActivity.java` 通过 `addJavascriptInterface` 暴露 `window.NativeDb`（state / openSettings / scan / readB64）。
+- 系统文件选择器那路照旧可用（v1.1.1 起已去掉 accept 扩展名过滤）。
+- 版本号 `versionCode 3 / versionName 1.2.0`
+
 ### v1.1.1（2026-12-25）
 - 🔑 **固定签名密钥**：仓库自带 `keystore/yinxia.p12`（CI 的 `tools/patch_android.py` 给生成的 `android/app/build.gradle` 加 `signingConfigs.stable`），
   以后每次构建的 APK 签名都一致 → 直接覆盖安装升级，不用再卸载。装过旧版（≤ v1.1.0）的需先卸载一次。
@@ -123,7 +130,7 @@ npm run preview    # 本地预览 dist
 
 | 问题 | 说明 |
 |---|---|
-| `.kgg` 能不能解？ | 能。详细步骤：<br>1. 先在**电脑**的酷狗客户端里把这首歌下载好（`.kgg` 就是这么来的，密钥也才会写进库）；<br>2. 找到电脑上的 `KGMusicV3.db`：一般在 `%APPDATA%\KuGou8\KGMusicV3.db`（也可以在资源管理器地址栏输入 `%APPDATA%` 找 `KuGou8` 文件夹；或酷狗安装目录下搜索 `KGMusicV3.db`）；<br>3. 把这个文件拷到**手机**：用微信/QQ 发「文件」给自己、数据线，或传到网盘再下载——**放到手机的 `Download` 目录最省事**；<br>4. 手机打开音匣 → 点「酷狗密钥库」卡片上的「**导入 KGMusicV3.db**」→ 在系统文件选择器里找到手机 `Download` 里那个 `KGMusicV3.db` → 选中；<br>5. 显示「已导入 · N 条密钥」后，之前失败的 `.kgg` 会自动重解，新加的 `.kgg` 也直接能解。<br>若提示「密钥库里没有这首歌的密钥」：这份库和你下载这首歌时用的酷狗账号/电脑不一致，在电脑酷狗重新下载一次再导出最新的库。密钥库只在本机解析（不上传），存在浏览器/App 本地，下次打开仍在 |
+| `.kgg` 能不能解？ | 能。**安卓版最简单：点「手机里自动找」**（v1.2.0 起）——首次会让你开「所有文件访问权限」，授权后它自己扫手机存储找 `KGMusicV3.db` 并导入。也可以手动选文件，详细步骤：<br>1. 先在**电脑**的酷狗客户端里把这首歌下载好（`.kgg` 就是这么来的，密钥也才会写进库）；<br>2. 找到电脑上的 `KGMusicV3.db`：一般在 `%APPDATA%\KuGou8\KGMusicV3.db`（也可以在资源管理器地址栏输入 `%APPDATA%` 找 `KuGou8` 文件夹；或酷狗安装目录下搜索 `KGMusicV3.db`）；<br>3. 把这个文件拷到**手机**：用微信/QQ 发「文件」给自己、数据线，或传到网盘再下载——**放到手机的 `Download` 目录最省事**；<br>4. 手机打开音匣 → 点「酷狗密钥库」卡片上的「**导入 KGMusicV3.db**」→ 在系统文件选择器里找到手机 `Download` 里那个 `KGMusicV3.db` → 选中；<br>5. 显示「已导入 · N 条密钥」后，之前失败的 `.kgg` 会自动重解，新加的 `.kgg` 也直接能解。<br>若提示「密钥库里没有这首歌的密钥」：这份库和你下载这首歌时用的酷狗账号/电脑不一致，在电脑酷狗重新下载一次再导出最新的库。密钥库只在本机解析（不上传），存在浏览器/App 本地，下次打开仍在 |
 | QQ 音乐 `.mflac` / `.mgg` / `.qmcflac` 能解吗？ | 能。需要文件尾部带着密钥（官方客户端下载的正常都带），解完会从 ID3 / Vorbis Comment 读出歌名、歌手、专辑 |
 | QQ 音乐提示 `STag` / `musicex` | `STag` 文件里没带密钥；`musicex` 是更新的格式，密钥存在 QQ 音乐客户端的本地数据库（mmkv）里，手机/离线解不了，需电脑端 unlock-music CLI 指定 mmkv 处理 |
 | 提示「无法解码 … 不支持转码」 | 解码器不支持该原始格式（如 APE），请改用「原格式」保存 |

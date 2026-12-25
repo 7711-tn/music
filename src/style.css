@@ -498,6 +498,8 @@ footer p { margin: 2px 0; }
   display: flex;
   gap: 6px;
   flex-shrink: 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 
 .kgg-actions .btn { padding: 7px 12px; font-size: 12.5px; }
