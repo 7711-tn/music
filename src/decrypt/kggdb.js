@@ -1,7 +1,10 @@
 // 酷狗 PC 客户端密钥库 KGMusicV3.db：
 //   1) 整个数据库按 1024 字节分页，每页用「页号相关」的 AES-128-CBC 加密（首页另有特殊处理）
-//   2) 解密后是标准 SQLite，读表 ShareFileItems(EncryptionKeyId, EncryptionKey)
-//      └ EncryptionKeyId 就是 .kgg 文件头里的 AudioHash；EncryptionKey 是 QQ 音乐那套 ekey
+//   2) 解密后是标准 SQLite，密钥可能放在两张表里（酷狗会定期把 ShareFileItems.EncryptionKey 清空、
+//      把密钥回写到 DownloadItem.EnKey —— 所以两张表都读，ShareFileItems 优先）：
+//      └ ShareFileItems(EncryptionKeyId, EncryptionKey)
+//      └ DownloadItem(EnHash, EnKey)
+//      里面 Id/Hash 就是 .kgg 文件头里的 AudioHash；key 是 QQ 音乐那套 ekey
 // 算法与 unlock-music CLI (MIT) algo/kgm/pc_kugou_db/cipher.go 一致
 import aesjs from 'aes-js';
 import md5 from 'js-md5';
@@ -141,24 +144,55 @@ export async function loadKggKeys(rawDb) {
     throw new DecryptError('解密后的 KGMusicV3.db 不是有效的 SQLite 数据库');
   }
   try {
-    const stmt = db.prepare(
-      "select EncryptionKeyId, EncryptionKey from ShareFileItems where EncryptionKey != '' and EncryptionKey is not null"
-    );
     const keys = new Map();
-    let total = 0;
-    let imported = 0;
-    while (stmt.step()) {
-      const row = stmt.get();
-      total++;
-      const id = String(row[0] ?? '').trim().toLowerCase();
-      const ekey = String(row[1] ?? '').trim();
-      if (!id || !ekey) continue;
-      keys.set(id, ekey);
-      imported++;
+    let shareRows = 0;
+    let dlRows = 0;
+
+    // ① DownloadItem：酷狗会定期清空 ShareFileItems.EncryptionKey，把密钥挪到这里（兜底）
+    //    列名：EnHash / EnKey
+    try {
+      const stmt = db.prepare(
+        "select EnHash, EnKey from DownloadItem where EnKey is not null and EnKey != ''"
+      );
+      while (stmt.step()) {
+        const row = stmt.get();
+        dlRows++;
+        const id = String(row[0] ?? '').trim().toLowerCase();
+        const ekey = String(row[1] ?? '').trim();
+        if (!id || !ekey || id === '0'.repeat(32)) continue;
+        keys.set(id, ekey);
+      }
+      stmt.free();
+    } catch {
+      /* 老版本数据库没有 DownloadItem 表 */
     }
-    stmt.free();
-    if (!keys.size) throw new DecryptError('这个 KGMusicV3.db 里没有找到任何 EncryptionKey（表 ShareFileItems 为空？）');
-    return { keys, total, imported };
+
+    // ② ShareFileItems（优先，覆盖 DownloadItem 里的同一条）
+    //    列名：EncryptionKeyId / EncryptionKey
+    try {
+      const stmt = db.prepare(
+        "select EncryptionKeyId, EncryptionKey from ShareFileItems where EncryptionKey is not null and EncryptionKey != ''"
+      );
+      while (stmt.step()) {
+        const row = stmt.get();
+        shareRows++;
+        const id = String(row[0] ?? '').trim().toLowerCase();
+        const ekey = String(row[1] ?? '').trim();
+        if (!id || !ekey) continue;
+        keys.set(id, ekey);
+      }
+      stmt.free();
+    } catch {
+      /* 有些版本可能没有这张表 */
+    }
+
+    if (!keys.size) {
+      throw new DecryptError(
+        `这个 KGMusicV3.db 里没有读到密钥（ShareFileItems ${shareRows} 条、DownloadItem ${dlRows} 条有效行都是空的）。` +
+          '先在电脑酷狗里把要解的歌播放 / 重新下载一遍（密钥才会写进这个库），然后重新导出最新的 KGMusicV3.db 再导入。'
+      );
+    }
+    return { keys, total: shareRows + dlRows, imported: keys.size, shareRows, dlRows };
   } finally {
     db.close();
   }

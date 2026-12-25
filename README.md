@@ -90,6 +90,12 @@ npx cap open android          # 在 Android Studio 里点 Build → Build APK(s)
 
 ## 更新记录
 
+### v1.2.1（2026-12-25）
+- 🐞 **修复「导入 KGMusicV3.db 后说没有密钥」**：酷狗会定期把 `ShareFileItems.EncryptionKey` 清空、把密钥回写到
+  `DownloadItem.EnKey`（列 `EnHash` / `EnKey`），之前只查了第一张表 → 读到 0 条。
+  现在 **两张表都读**（`DownloadItem` 兜底，`ShareFileItems` 优先覆盖），全 0 的 hash 行跳过。
+- 版本号 `versionCode 4 / versionName 1.2.1`
+
 ### v1.2.0（2026-12-25）
 - 🔍 **「手机里自动找」KGMusicV3.db**：安卓版密钥库卡片新增一个按钮 —— 不用系统文件选择器（有些机型的选择器里看不到 `.db` 文件），
   App 自己扫手机存储找 `KGMusicV3.db` 并读取。首次会引导去开「所有文件访问权限」（清单里加了 `MANAGE_EXTERNAL_STORAGE`）。

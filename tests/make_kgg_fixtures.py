@@ -93,14 +93,19 @@ def encrypt_pc_database(plain: bytes) -> bytes:
     return bytes(out)
 
 
-def build_sqlite(rows):
-    path = os.path.join(OUT, "KGMusicV3_plain.db")
+def build_sqlite(rows, dl_rows=None, out_name="KGMusicV3_plain.db"):
+    """rows → ShareFileItems；dl_rows → DownloadItem（EnHash, EnKey, SongName）"""
+    path = os.path.join(OUT, out_name)
     if os.path.exists(path):
         os.remove(path)
     con = sqlite3.connect(path)
     con.execute("PRAGMA page_size = 1024")
     con.execute("CREATE TABLE ShareFileItems (EncryptionKeyId TEXT, EncryptionKey TEXT, FileName TEXT, FileSize INTEGER)")
     con.execute("CREATE TABLE OtherStuff (id INTEGER, note TEXT)")
+    if dl_rows is not None:
+        con.execute("CREATE TABLE DownloadItem (EnHash TEXT, EnKey TEXT, SongName TEXT)")
+        for r in dl_rows:
+            con.execute("INSERT INTO DownloadItem VALUES (?, ?, ?)", r)
     for i in range(60):
         con.execute("INSERT INTO OtherStuff VALUES (?, ?)", (i, "decoy " * 20))
     for r in rows:
@@ -159,6 +164,19 @@ def main():
         f.write(enc_db)
     with open(os.path.join(OUT, "KGMusicV3_plain.expected.db"), "wb") as f:
         f.write(plain_db)
+
+    # 第二个库：ShareFileItems 的 EncryptionKey 被清空，密钥只在 DownloadItem.EnKey 里
+    # （真实酷狗会这样：定期把密钥回写到 DownloadItem）
+    dl_rows = [
+        (audio_hash, ekey_text, "测试歌曲"),
+        ("0" * 32, "cjAweC16ZXJvLWhhc2gta2V5", "占位行应跳过"),
+        ("DEADBEEF000000000000000000000001", "", "没有密钥"),
+    ]
+    _p2, plain_dl = build_sqlite([], dl_rows=dl_rows, out_name="KGMusicV3_dl_plain.db")
+    with open(os.path.join(OUT, "KGMusicV3_dl.db"), "wb") as f:
+        f.write(encrypt_pc_database(plain_dl))
+    with open(os.path.join(OUT, "KGMusicV3_dl_plain.expected.db"), "wb") as f:
+        f.write(plain_dl)
 
     kgg = make_kgg(audio_hash, audio_cipher)
     with open(os.path.join(OUT, "kgg_v5_test.kgg"), "wb") as f:

@@ -77,5 +77,15 @@ try {
   check(e instanceof DecryptError, '乱数据 → DecryptError（不崩）');
 }
 
+/* 7) ShareFileItems 被清空、密钥只在 DownloadItem.EnKey 的新版库 */
+const dlDb = new Uint8Array(readFileSync(join(tmp, 'KGMusicV3_dl.db')));
+const dlParsed = await loadKggKeys(dlDb);
+check(dlParsed.keys.size === 1, `DownloadItem(EnHash/EnKey) 兜底：1 条有效密钥（实际 ${dlParsed.keys.size}）`);
+check(dlParsed.keys.get(manifest.audioHash.toLowerCase()) !== undefined, 'DownloadItem 里的 hash → ekey 对应上了');
+check(dlParsed.dlRows === 2, `DownloadItem 空 / 全0 hash 的行应跳过（实际有效行 ${dlParsed.dlRows}）`);
+setKggKeys(dlParsed.keys);
+const res2 = decryptFile(kgg, 'kgg_v5_test.kgg');
+check(res2.audio.length === expectedAudio.length && bytesEqual(res2.audio, expectedAudio), '用 DownloadItem 的 ekey 解 .kgg → 与官方 target 逐字节一致');
+
 console.log(`\nKGG v5 测试：通过 ${pass}，失败 ${fail}`);
 if (fail) process.exit(1);
