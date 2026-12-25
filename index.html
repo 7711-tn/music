@@ -51,6 +51,21 @@
           </label>
         </section>
 
+        <section class="kgg-card" id="kggCard">
+          <div class="kgg-head">
+            <div class="kgg-text">
+              <div class="kgg-title">酷狗密钥库 <span class="kgg-tag">解 .kgg</span></div>
+              <p class="kgg-status" id="kggStatus">未导入 · .kgg 需要它才能解</p>
+            </div>
+            <div class="kgg-actions">
+              <button id="kggImportBtn" class="btn ghost" type="button">导入 KGMusicV3.db</button>
+              <button id="kggClearBtn" class="btn ghost" type="button" hidden>清除</button>
+            </div>
+          </div>
+          <input id="kggDbInput" type="file" hidden accept=".db,.sqlite,.sqlite3" />
+          <p class="kgg-hint">电脑酷狗客户端的 <code>KGMusicV3.db</code>（一般在 <code>%APPDATA%\KuGou8\</code>，或酷狗安装目录）拷到手机，点上面按钮选它就能解 .kgg 了。只在本机解析，不上传。</p>
+        </section>
+
         <section class="options">
           <div class="opt-row">
             <label for="formatSelect">保存为</label>

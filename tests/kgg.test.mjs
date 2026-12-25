@@ -1,0 +1,81 @@
+// KGM v5 (.kgg) + KGMusicV3.db 的 Node 自测
+//   python 独立实现 db 加密 → JS 解密 db → sql.js 查 ShareFileItems → 用 ekey 解 .kgg → 与官方向量逐字节比对
+import { execFileSync } from 'node:child_process';
+import { readFileSync, existsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { decryptKugouDb, loadKggKeys, setKggKeys, clearKggKeys, hasKggKeys, getKggEkey, kggKeyCount } from '../src/decrypt/kggdb.js';
+import { decryptFile, DecryptError } from '../src/decrypt/index.js';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const tmp = join(here, 'tmp');
+
+let pass = 0, fail = 0;
+const check = (cond, msg) => {
+  if (cond) { pass++; console.log('✓', msg); } else { fail++; console.log('✗', msg); }
+};
+const bytesEqual = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+
+if (!existsSync(join(tmp, 'kgg_manifest.json'))) {
+  execFileSync('python', [join(here, 'make_kgg_fixtures.py')], { stdio: 'inherit' });
+}
+
+const manifest = JSON.parse(readFileSync(join(tmp, 'kgg_manifest.json'), 'utf8'));
+const encDb = new Uint8Array(readFileSync(join(tmp, 'KGMusicV3.db')));
+const plainDb = new Uint8Array(readFileSync(join(tmp, 'KGMusicV3_plain.expected.db')));
+const kgg = new Uint8Array(readFileSync(join(tmp, 'kgg_v5_test.kgg')));
+const expectedAudio = new Uint8Array(readFileSync(join(tmp, 'kgg_v5_test.expected.bin')));
+const kggMissing = new Uint8Array(readFileSync(join(tmp, 'kgg_v5_missing.kgg')));
+
+/* 1) db 解密逐字节一致 */
+const dec = decryptKugouDb(encDb);
+check(dec.length === plainDb.length && bytesEqual(dec, plainDb), `decryptKugouDb → 与明文 SQLite 逐字节一致（${dec.length} 字节）`);
+
+/* 明文 db 也能原样处理 */
+const dec2 = decryptKugouDb(plainDb);
+check(bytesEqual(dec2, plainDb), 'decryptKugouDb 对已明文 db 原样返回');
+
+/* 2) 解析密钥表 */
+const { keys, total } = await loadKggKeys(encDb);
+check(keys.size === 2, `ShareFileItems 解析：2 条有效密钥（实际 ${keys.size}）`);
+check(keys.get(manifest.audioHash.toLowerCase()) === readFileSync(join(here, 'qmc', 'mflac0_rc4_key_raw.bin'), 'utf8').trim(), 'eney 值 = 向量里的 ekey 原文');
+
+/* 3) 没导入密钥库时：明确报 KGG_NEEDS_DB */
+clearKggKeys();
+check(!hasKggKeys(), '清除后 hasKggKeys() = false');
+try {
+  decryptFile(kgg, 'x.kgg');
+  check(false, '没密钥库时应当报错');
+} catch (e) {
+  check(e instanceof DecryptError && e.code === 'KGG_NEEDS_DB', `没密钥库 → DecryptError [${e.code}]`);
+}
+
+/* 4) 导入密钥库后：.kgg 解密结果与官方 target 逐字节一致 */
+setKggKeys(keys);
+check(kggKeyCount() === 2, 'kggKeyCount() = 2');
+check(getKggEkey(manifest.audioHash) !== null, '按 AudioHash 能查到 ekey');
+check(getKggEkey(manifest.audioHash.toLowerCase()) !== null, '小写 AudioHash 也能查到');
+
+const res = decryptFile(kgg, 'kgg_v5_test.kgg');
+check(res.type === 'kgg', `识别类型 = kgg（实际 ${res.type}）`);
+check(res.audio.length === expectedAudio.length && bytesEqual(res.audio, expectedAudio), `解密结果与官方 target 逐字节一致（${res.audio.length} 字节）`);
+check(res.ext === 'flac', `音频格式 = flac（实际 ${res.ext}）`);
+
+/* 5) 哈希不在库里：要明确说「密钥库里没有这首歌」 */
+try {
+  decryptFile(kggMissing, 'kgg_v5_missing.kgg');
+  check(false, '查不到密钥时应当报错');
+} catch (e) {
+  check(e instanceof DecryptError && e.code === 'KGG_KEY_MISSING', `查不到密钥 → DecryptError [${e.code}]`);
+}
+
+/* 6) 乱数据不崩 */
+try {
+  decryptKugouDb(new Uint8Array(2048).fill(7));
+  check(false, '乱数据应当报错');
+} catch (e) {
+  check(e instanceof DecryptError, '乱数据 → DecryptError（不崩）');
+}
+
+console.log(`\nKGG v5 测试：通过 ${pass}，失败 ${fail}`);
+if (fail) process.exit(1);

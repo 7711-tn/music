@@ -5,6 +5,15 @@ import { Filesystem, Directory } from '@capacitor/filesystem';
 import { decryptFile } from './decrypt/index.js';
 import { EXT_LABEL, MIME_BY_EXT } from './decrypt/detect.js';
 import { decodeAudio, encodeWav, encodeMp3 } from './audio/transcode.js';
+import {
+  loadKggKeys,
+  setKggKeys,
+  hasKggKeys,
+  kggKeyCount,
+  loadKggKeysFromStorage,
+  saveKggKeysToStorage,
+  clearKggKeysStorage,
+} from './decrypt/kggdb.js';
 
 const isNative = Capacitor.isNativePlatform();
 
@@ -21,6 +30,11 @@ const clearBtn = $('#clearBtn');
 const toastEl = $('#toast');
 const playerEl = $('#player');
 const envPill = $('#envPill');
+const kggCard = $('#kggCard');
+const kggStatus = $('#kggStatus');
+const kggImportBtn = $('#kggImportBtn');
+const kggClearBtn = $('#kggClearBtn');
+const kggDbInput = $('#kggDbInput');
 
 if (isNative) envPill.textContent = '安卓版 · 本地处理';
 
@@ -177,11 +191,16 @@ async function processItem(it) {
   if (!state.items.includes(it)) return;
   it.status = 'working';
   render();
+  let u8 = it.raw || null;
   try {
-    const raw = await it.file.arrayBuffer();
-    it.file = null;
-    const res = decryptFile(new Uint8Array(raw), it.name);
+    if (!u8) {
+      const raw = await it.file.arrayBuffer();
+      it.file = null;
+      u8 = new Uint8Array(raw);
+    }
+    const res = decryptFile(u8, it.name);
     if (!state.items.includes(it)) return;
+    it.raw = null;
     it.result = res;
     it.objectUrl = URL.createObjectURL(
       new Blob([res.audio], { type: MIME_BY_EXT[res.ext] || 'application/octet-stream' })
@@ -190,10 +209,15 @@ async function processItem(it) {
       it.coverUrl = URL.createObjectURL(new Blob([res.cover], { type: guessImageType(res.cover) }));
     }
     it.status = 'done';
+    it.error = '';
+    it.errorCode = '';
   } catch (e) {
     it.file = null;
     it.status = 'error';
     it.error = e?.message || '解密失败';
+    it.errorCode = e?.code || '';
+    // 只留着 KGG 相关失败的原始字节，便于导入密钥库后直接重试（不用重新选文件）
+    it.raw = it.errorCode.startsWith('KGG') ? u8 : null;
   }
   if (state.items.includes(it)) render();
 }
@@ -491,6 +515,7 @@ function renderItem(it) {
         <button class="icon-btn" type="button" data-act="remove" aria-label="移除" title="移除">✕</button>
       </div>
       ${done ? `<button class="btn primary" type="button" data-act="save" ${it.busy ? 'disabled' : ''}>保存</button>` : ''}
+      ${!done && it.status === 'error' && String(it.errorCode || '').startsWith('KGG') ? `<button class="btn ghost" type="button" data-act="retry">重试</button>` : ''}
     </div>
   </li>`;
 }
@@ -549,7 +574,86 @@ listEl.addEventListener('click', (e) => {
   if (act === 'remove') removeItem(it);
   else if (act === 'play') togglePlay(it);
   else if (act === 'save') saveItem(it);
+  else if (act === 'retry') retryItem(it);
 });
+
+function retryItem(it) {
+  if (it.status !== 'error') return;
+  it.error = '';
+  it.errorCode = '';
+  it.status = 'waiting';
+  it.raw = it.raw || null;
+  queue.push(it);
+  render();
+  pump();
+}
+
+/* ───────────── 酷狗密钥库（解 .kgg 用） ───────────── */
+
+function refreshKggUi() {
+  if (!kggCard) return;
+  const ready = hasKggKeys();
+  kggCard.classList.toggle('ready', ready);
+  if (ready) {
+    kggStatus.textContent = `已导入 · ${kggKeyCount()} 条密钥`;
+  } else {
+    kggStatus.textContent = '未导入 · .kgg 需要它才能解';
+  }
+  if (kggClearBtn) kggClearBtn.hidden = !ready;
+}
+
+if (kggImportBtn) {
+  kggImportBtn.addEventListener('click', () => kggDbInput && kggDbInput.click());
+}
+
+if (kggDbInput) {
+  kggDbInput.addEventListener('change', async (e) => {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!f) return;
+    const old = kggStatus ? kggStatus.textContent : '';
+    if (kggStatus) kggStatus.textContent = '正在解析密钥库…';
+    try {
+      const u8 = new Uint8Array(await f.arrayBuffer());
+      const { keys } = await loadKggKeys(u8);
+      setKggKeys(keys);
+      await saveKggKeysToStorage();
+      refreshKggUi();
+      toast(`已导入 ${keys.size} 条密钥，可解 .kgg 了`);
+      retryFailedKgg();
+    } catch (err) {
+      if (kggStatus) kggStatus.textContent = old;
+      toast('导入失败：' + (err?.message || '未知错误'));
+    }
+  });
+}
+
+if (kggClearBtn) {
+  kggClearBtn.addEventListener('click', async () => {
+    await clearKggKeysStorage();
+    refreshKggUi();
+    toast('已清除密钥库');
+  });
+}
+
+/** 密钥库导入后，自动把之前因缺密钥而失败的 .kgg 重新跑一遍 */
+function retryFailedKgg() {
+  const waitingRetry = state.items.filter(
+    (x) => x.status === 'error' && String(x.errorCode || '').startsWith('KGG') && x.raw
+  );
+  if (!waitingRetry.length) return;
+  for (const it of waitingRetry) {
+    it.error = '';
+    it.errorCode = '';
+    it.status = 'waiting';
+    queue.push(it);
+  }
+  render();
+  pump();
+}
+
+// 启动时把上次导入的密钥库读回来
+loadKggKeysFromStorage().then(() => refreshKggUi());
 
 formatSelect.addEventListener('change', () => {
   state.outputMode = formatSelect.value;

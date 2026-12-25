@@ -1,5 +1,5 @@
 // 极简离线缓存：同源 GET 请求 stale-while-revalidate
-const CACHE = 'yinxia-v1';
+const CACHE = 'yinxia-v2';
 
 self.addEventListener('install', () => {
   self.skipWaiting();

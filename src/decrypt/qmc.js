@@ -327,7 +327,8 @@ function makeRc4Cipher(key) {
   };
 }
 
-function makeCipher(key) {
+/** 由派生好的 key 造流密码（>300 字节走 RC4，否则 map） */
+export function makeCipher(key) {
   if (key.length > 300) return makeRc4Cipher(key);
   if (key.length !== 0) return makeMapCipher(key);
   return makeStaticCipher();

@@ -22,7 +22,7 @@ AIGC:
     — 三种流密码（静态表 / map / RC4）与尾附密钥（含 `QQMusic EncV2`）全部支持，解完自动读 ID3 / FLAC / OGG 标签
   - 酷狗音乐 `.kgm` / `.kgma` / `.vpr`（含安卓端 `.kgm.flac` 复合后缀）
   - 酷我音乐 `.kwm`
-  - ❌ 酷狗新版 `.kgg` / KGM v5：密钥在酷狗客户端数据库（`KGMusicV3.db`）里，手机端无法离线解密（会给出明确提示）
+  - 酷狗新版 `.kgg` / KGM v5：**导入电脑上的 `KGMusicV3.db` 就能解**（页面上的「酷狗密钥库」卡片 → 导入 KGMusicV3.db；导入一次后会记住）
   - ⚠️ QQ 音乐 `STag` 后缀（不含密钥）与新版 `musicex`（密钥在 QQ 音乐客户端的 mmkv 数据库里）离线解不了，会给明确提示
 
 > ⚖️ **免责声明**：本项目仅用于处理你**本人合法获取**（自己账号下载 / 购买）的音频文件，仅供个人备份与格式互转。
@@ -63,6 +63,10 @@ npm run preview -- --host        # 终端会打印本机和局域网地址
 3. 等 5～10 分钟，构建完成后在本次运行页面的 **Artifacts** 里下载 `yinxia-unlocker-debug-apk.zip`，
    解压得到 `app-debug.apk`，传到手机安装即可（首次安装需要在系统里允许「安装未知来源应用」）
 
+> CI 里直接用 GitHub Ubuntu runner 预装的 Android SDK（`/usr/local/lib/android/sdk`），再用 `sdkmanager` 补装
+> `platforms;android-36` / `build-tools;36.0.0`。**不要**加 `android-actions/setup-android@v3`：新版 cmdline-tools 已废弃
+> `tools` 包，该 action 会死在 `Failed to find package 'tools'`。（实测踩过这个坑）
+>
 > 这是 **debug 签名**的 APK，适合自己用。要上架分发的话，请自己生成正式签名（keystore），
 > 在 `android/app/build.gradle` 里配置 `signingConfigs` 后执行 `./gradlew assembleRelease`（需要把 `android/` 目录提交或自己本地生成）。
 
@@ -105,7 +109,7 @@ npm run preview    # 本地预览 dist
 
 | 问题 | 说明 |
 |---|---|
-| `.kgg` 能不能解？ | 不能。新版酷狗（KGM v5）密钥在客户端数据库里，需要电脑端的 Kugo-Music-Converter 导入 `KGMusicV3.db` 处理 |
+| `.kgg` 能不能解？ | 能。点页面上「酷狗密钥库 → 导入 KGMusicV3.db」，选电脑酷狗客户端的 `KGMusicV3.db`（一般 `%APPDATA%\KuGou8\KGMusicV3.db`，或酷狗安装目录下）。导入后会自动把之前失败的 `.kgg` 重解；解密后这个密钥库会存在本机浏览器里，下次打开还在 |
 | QQ 音乐 `.mflac` / `.mgg` / `.qmcflac` 能解吗？ | 能。需要文件尾部带着密钥（官方客户端下载的正常都带），解完会从 ID3 / Vorbis Comment 读出歌名、歌手、专辑 |
 | QQ 音乐提示 `STag` / `musicex` | `STag` 文件里没带密钥；`musicex` 是更新的格式，密钥存在 QQ 音乐客户端的本地数据库（mmkv）里，手机/离线解不了，需电脑端 unlock-music CLI 指定 mmkv 处理 |
 | 提示「无法解码 … 不支持转码」 | 解码器不支持该原始格式（如 APE），请改用「原格式」保存 |
@@ -169,7 +173,8 @@ music-unlocker/
 ## 六、路线图（可以继续加的东西）
 
 - [ ] 把歌名 / 歌手 / 封面**写进**输出文件的标签（目前只是读取；NCM 的元数据用于文件命名）
-- [ ] 酷狗 `.kgg`：导入电脑端的 `KGMusicV3.db` / `kgg.key` 后在网页端解密
+- [x] 酷狗 `.kgg`：导入电脑端的 `KGMusicV3.db` 后在网页端 / APK 里解密
+- [ ] `.kgg` 的「密钥不在库里」时，提示里给出具体 AudioHash 方便排查
 - [ ] 扫描手机常用下载目录、记住上次输出格式
 - [ ] 转码换成原生 FFmpeg（APK 端更快、支持 APE 等更多格式）
 - [ ] 上传到自建 Navidrome / 局域网音乐库

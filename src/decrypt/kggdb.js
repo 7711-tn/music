@@ -1,0 +1,245 @@
+// 酷狗 PC 客户端密钥库 KGMusicV3.db：
+//   1) 整个数据库按 1024 字节分页，每页用「页号相关」的 AES-128-CBC 加密（首页另有特殊处理）
+//   2) 解密后是标准 SQLite，读表 ShareFileItems(EncryptionKeyId, EncryptionKey)
+//      └ EncryptionKeyId 就是 .kgg 文件头里的 AudioHash；EncryptionKey 是 QQ 音乐那套 ekey
+// 算法与 unlock-music CLI (MIT) algo/kgm/pc_kugou_db/cipher.go 一致
+import aesjs from 'aes-js';
+import md5 from 'js-md5';
+import initSqlJs from 'sql.js';
+import { DecryptError } from './errors.js';
+
+const PAGE_SIZE = 0x400;
+
+const SQLITE_HEADER = new Uint8Array([
+  0x53, 0x51, 0x4c, 0x69, 0x74, 0x65, 0x20, 0x66, 0x6f, 0x72, 0x6d, 0x61, 0x74, 0x20, 0x33, 0x00,
+]);
+
+// 把页号放进主密钥里再 MD5，得到每页自己的 key / iv
+const MASTER_KEY = new Uint8Array([
+  0x1d, 0x61, 0x31, 0x45, 0xb2, 0x47, 0xbf, 0x7f, 0x3d, 0x18, 0x96, 0x72, 0x14, 0x4f, 0xe4, 0xbf,
+  0x00, 0x00, 0x00, 0x00, 0x73, 0x41, 0x6c, 0x54,
+]);
+
+function nextPageIv(seed) {
+  const left = Math.imul(seed, 0x9ef4) >>> 0;
+  const right = Math.imul(Math.floor(seed / 0xce26), 0x7fffff07) >>> 0;
+  const value = (left - right) >>> 0;
+  if ((value & 0x80000000) === 0) return value;
+  return (value + 0x7fffff07) >>> 0;
+}
+
+function derivePageKey(seed) {
+  const buf = MASTER_KEY.slice();
+  new DataView(buf.buffer).setUint32(0x10, seed >>> 0, true);
+  return md5.array(buf);
+}
+
+function derivePageIv(seed) {
+  const iv = new Uint8Array(16);
+  const dv = new DataView(iv.buffer);
+  let s = (seed + 1) >>> 0;
+  for (let i = 0; i < 16; i += 4) {
+    s = nextPageIv(s);
+    dv.setUint32(i, s, true);
+  }
+  return md5.array(iv);
+}
+
+/** AES-128-CBC 解密（无填充，原地替换 page 的内容） */
+function decryptPage(page, pageNumber) {
+  const cbc = new aesjs.ModeOfOperation.cbc(derivePageKey(pageNumber), derivePageIv(pageNumber));
+  const out = cbc.decrypt(page.slice());
+  page.set(out);
+}
+
+function bytesEqual(a, b) {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+function validatePage1Header(page) {
+  const dv = new DataView(page.buffer, page.byteOffset, page.byteLength);
+  const o10 = dv.getUint32(0x10, true);
+  const o14 = dv.getUint32(0x14, true);
+  const v6 = ((o10 & 0xff) << 8) | ((o10 & 0xff00) << 16);
+  return o14 === 0x20204000 && v6 - 0x200 <= 0xfe00 && ((v6 - 1) & v6) === 0;
+}
+
+function decryptPage1(page) {
+  if (!validatePage1Header(page)) throw new DecryptError('KGMusicV3.db 首页头校验失败（可能不是酷狗的密钥库）');
+  const expected = page.slice(0x10, 0x18);
+  // 首页特殊：把密文的 [0x08,0x10) 挪到 [0x10,0x18) 再解密
+  page.copyWithin(0x10, 0x08, 0x10);
+  decryptPage(page.subarray(0x10), 1);
+  if (!bytesEqual(page.subarray(0x10, 0x18), expected)) throw new DecryptError('KGMusicV3.db 首页解密失败');
+  page.set(SQLITE_HEADER, 0);
+}
+
+/**
+ * 解密整个 KGMusicV3.db（已经是明文 SQLite 的原样返回）
+ * @param {Uint8Array} input
+ * @returns {Uint8Array} 解密后的 SQLite 数据库字节
+ */
+export function decryptKugouDb(input) {
+  const buf = input.slice();
+  if (buf.length >= 16 && bytesEqual(buf.subarray(0, 16), SQLITE_HEADER)) return buf; // 没加密
+  if (buf.length === 0 || buf.length % PAGE_SIZE !== 0) {
+    throw new DecryptError(`KGMusicV3.db 大小不对（${buf.length} 字节，应为 1024 的整数倍）`);
+  }
+  decryptPage1(buf.subarray(0, PAGE_SIZE));
+  for (let off = PAGE_SIZE, pageNo = 2; off < buf.length; off += PAGE_SIZE, pageNo++) {
+    decryptPage(buf.subarray(off, off + PAGE_SIZE), pageNo);
+  }
+  return buf;
+}
+
+let sqlPromise = null;
+
+function loadSqlJs() {
+  if (!sqlPromise) {
+    const opts = {};
+    if (typeof process !== 'undefined' && process.versions?.node) {
+      // Node 里（跑测试时）直接用本地文件；用字符串拼接而不是 new URL(..., import.meta.url)，
+      // 否则 Vite 会把 sql.js/dist 下所有文件（包括 zip）都打包进来
+      opts.locateFile = (f) => `${process.cwd().replace(/\\/g, '/')}/node_modules/sql.js/dist/${f}`;
+    } else {
+      // 浏览器 / Capacitor WebView：wasm 放在站根目录（public/sql-wasm-browser.wasm）
+      opts.locateFile = (f) => new URL(f, document.baseURI).href;
+    }
+    sqlPromise = initSqlJs(opts);
+  }
+  return sqlPromise;
+}
+
+/**
+ * 从 KGMusicV3.db（加密或明文都行）里读出密钥映射
+ * @param {Uint8Array} rawDb 文件字节
+ * @returns {Promise<{keys: Map<string,string>, total: number, imported: number}>}
+ */
+export async function loadKggKeys(rawDb) {
+  const plain = decryptKugouDb(rawDb);
+  const SQL = await loadSqlJs();
+  let db;
+  try {
+    db = new SQL.Database(plain);
+  } catch (e) {
+    throw new DecryptError('解密后的 KGMusicV3.db 不是有效的 SQLite 数据库');
+  }
+  try {
+    const stmt = db.prepare(
+      "select EncryptionKeyId, EncryptionKey from ShareFileItems where EncryptionKey != '' and EncryptionKey is not null"
+    );
+    const keys = new Map();
+    let total = 0;
+    let imported = 0;
+    while (stmt.step()) {
+      const row = stmt.get();
+      total++;
+      const id = String(row[0] ?? '').trim().toLowerCase();
+      const ekey = String(row[1] ?? '').trim();
+      if (!id || !ekey) continue;
+      keys.set(id, ekey);
+      imported++;
+    }
+    stmt.free();
+    if (!keys.size) throw new DecryptError('这个 KGMusicV3.db 里没有找到任何 EncryptionKey（表 ShareFileItems 为空？）');
+    return { keys, total, imported };
+  } finally {
+    db.close();
+  }
+}
+
+/* ───────────── 密钥表（内存 + IndexedDB 持久化） ───────────── */
+
+let ekeyMap = null;
+
+export function setKggKeys(map) {
+  ekeyMap = map;
+}
+
+export function clearKggKeys() {
+  ekeyMap = null;
+}
+
+export function hasKggKeys() {
+  return !!ekeyMap && ekeyMap.size > 0;
+}
+
+export function kggKeyCount() {
+  return ekeyMap ? ekeyMap.size : 0;
+}
+
+/** 按 .kgg 头里的 AudioHash 查 ekey（大小写不敏感） */
+export function getKggEkey(audioHash) {
+  if (!ekeyMap) return null;
+  const k = String(audioHash || '').trim().toLowerCase();
+  if (!k) return null;
+  return ekeyMap.get(k) || ekeyMap.get(k.toUpperCase()) || null;
+}
+
+const IDB_NAME = 'yinxia-kgg';
+const IDB_STORE = 'kv';
+const IDB_KEY = 'kekys';
+
+function idbOpen() {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') return reject(new Error('no indexedDB'));
+    const req = indexedDB.open(IDB_NAME, 1);
+    req.onupgradeneeded = () => req.result.createObjectStore(IDB_STORE);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+export async function saveKggKeysToStorage() {
+  if (!ekeyMap) return;
+  try {
+    const idb = await idbOpen();
+    await new Promise((resolve, reject) => {
+      const tx = idb.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).put(Array.from(ekeyMap), IDB_KEY);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    idb.close();
+  } catch {
+    /* 浏览器不让存就算了，本次会话里还能用 */
+  }
+}
+
+export async function loadKggKeysFromStorage() {
+  try {
+    const idb = await idbOpen();
+    const pairs = await new Promise((resolve, reject) => {
+      const tx = idb.transaction(IDB_STORE, 'readonly');
+      const req = tx.objectStore(IDB_STORE).get(IDB_KEY);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => reject(req.error);
+    });
+    idb.close();
+    if (Array.isArray(pairs) && pairs.length) {
+      ekeyMap = new Map(pairs);
+      return true;
+    }
+  } catch {
+    /* 忽略 */
+  }
+  return false;
+}
+
+export async function clearKggKeysStorage() {
+  ekeyMap = null;
+  try {
+    const idb = await idbOpen();
+    await new Promise((resolve) => {
+      const tx = idb.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).delete(IDB_KEY);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+    idb.close();
+  } catch {
+    /* 忽略 */
+  }
+}

@@ -1,8 +1,13 @@
-// 酷狗音乐 .kgm / .kgma / .vpr（KGM crypto v3）
-// 算法与 unlock-music CLI (MIT) algo/kgm/kgm_v3.go 一致
+// 酷狗音乐 .kgm / .kgma / .vpr（KGM crypto v3） + .kgg（v5，需要 KGMusicV3.db 里的密钥）
+// 算法与 unlock-music CLI (MIT) algo/kgm/kgm_v3.go、kgm_v5.go 一致
 import md5 from 'js-md5';
 import { DecryptError } from './errors.js';
 import { KGM_MAGIC, VPR_MAGIC, matchMagic } from './detect.js';
+import { deriveKey, makeCipher } from './qmc.js';
+import { hasKggKeys, getKggEkey } from './kggdb.js';
+
+const utf8 = new TextDecoder('utf-8');
+const utf8Enc = new TextEncoder();
 
 // v3 目前公开的密钥槽只有 1
 const SLOT_KEYS = {
@@ -47,10 +52,7 @@ export function decryptKgm(u8) {
   const cryptoSlot = dv.getUint32(0x18, true);
 
   if (cryptoVersion === 5) {
-    throw new DecryptError(
-      '这是酷狗新版加密（KGM v5 / .kgg），密钥存在酷狗客户端数据库里，手机离线解不了；需要用电脑版（导入 KGMusicV3.db）处理。',
-      'KGG_NEEDS_DB'
-    );
+    return decryptKgmV5(u8, dv, audioOffset, len);
   }
   if (cryptoVersion !== 3) {
     throw new DecryptError(`不支持的酷狗加密版本 v${cryptoVersion}`);
@@ -75,4 +77,42 @@ export function decryptKgm(u8) {
     audio[i] = b;
   }
   return { audio };
+}
+
+/**
+ * KGM v5（.kgg）：文件头里带 AudioHash，密钥要查 KGMusicV3.db 里的 ekey。
+ * 头部：magic 16 + AudioOffset(0x10) + CryptoVersion(0x14) + CryptoSlot(0x18)
+ *      + testData 16(0x1c) + CryptoKey 16(0x2c)  → 跳过 8 字节 → AudioHashLen(0x44) + AudioHash(0x48)
+ */
+function decryptKgmV5(u8, dv, audioOffset, len) {
+  if (!hasKggKeys()) {
+    throw new DecryptError(
+      '这是酷狗新版加密（KGM v5 / .kgg）。先到上方「酷狗密钥库」导入电脑上的 KGMusicV3.db，再点重试就能解啦。',
+      'KGG_NEEDS_DB'
+    );
+  }
+  if (len < 0x48) throw new DecryptError('KGG 文件头过短');
+  const hashLen = dv.getUint32(0x44, true);
+  if (hashLen <= 0 || hashLen > 256 || 0x48 + hashLen > len) throw new DecryptError('KGG 音频哈希非法');
+  const audioHash = utf8.decode(u8.subarray(0x48, 0x48 + hashLen));
+
+  const ekey = getKggEkey(audioHash);
+  if (!ekey) {
+    throw new DecryptError(
+      `密钥库里没有这首歌的密钥（audioHash=${audioHash}）。
+可能这份 KGMusicV3.db 不是下载这首歌时用的酷狗账号/电脑；在电脑酷狗里把这首歌重新下载或播放一次后再导出 KGMusicV3.db。`,
+      'KGG_KEY_MISSING'
+    );
+  }
+  let cipher;
+  try {
+    cipher = makeCipher(deriveKey(utf8Enc.encode(ekey)));
+  } catch (e) {
+    throw new DecryptError(`密钥库里的密钥解析失败：${e?.message || e}`, 'KGG_BAD_KEY');
+  }
+
+  if (audioOffset < 0x48 || audioOffset > len) throw new DecryptError('KGG 音频偏移非法');
+  const audio = u8.slice(audioOffset);
+  cipher.decrypt(audio, 0);
+  return { audio, audioHash };
 }

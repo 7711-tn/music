@@ -447,3 +447,76 @@ footer p { margin: 2px 0; }
 @media (prefers-reduced-motion: reduce) {
   * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
+/* ── 酷狗密钥库卡片 ─────────────────────── */
+.kgg-card {
+  margin: 14px 2px 0;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 12px 14px;
+}
+
+.kgg-card.ready {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.kgg-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.kgg-text { min-width: 0; }
+
+.kgg-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.kgg-tag {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 1px 7px;
+  margin-left: 4px;
+}
+
+.kgg-status {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.kgg-card.ready .kgg-status { color: var(--accent-ink); }
+
+.kgg-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.kgg-actions .btn { padding: 7px 12px; font-size: 12.5px; }
+
+.kgg-hint {
+  margin: 8px 0 0;
+  font-size: 11.5px;
+  color: var(--muted);
+  line-height: 1.55;
+}
+
+.kgg-hint code {
+  font-size: 11px;
+  background: var(--surface-2);
+  border-radius: 4px;
+  padding: 0 3px;
+}
+
+@media (max-width: 420px) {
+  .kgg-head { flex-direction: column; align-items: stretch; }
+  .kgg-actions { justify-content: flex-end; }
+}

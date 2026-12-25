@@ -24,22 +24,24 @@ export const TYPE_LABEL = {
  * @returns {{type: string, audio: Uint8Array, ext: string, meta: {title:string, artist:string, album:string}, cover: Uint8Array|null}}
  */
 export function decryptFile(bytes, filename = '') {
-  const type = sniffEncryptedType(bytes, filename);
+  let type = sniffEncryptedType(bytes, filename);
   if (!type) {
     throw new DecryptError(
       '无法识别的格式：支持网易云 .ncm、酷狗 .kgm/.kgma/.vpr、QQ 音乐 .qmc0/.qmcflac/.mflac/.mgg、酷我 .kwm'
     );
   }
   if (type === 'kgg') {
-    throw new DecryptError(
-      '酷狗 .kgg 的密钥保存在酷狗客户端数据库（KGMusicV3.db），手机端无法离线解密；请在电脑上用 Kugo-Music-Converter 导入密钥库后转换。',
-      'KGG_NEEDS_DB'
-    );
+    // .kgg 就走 KGM v5：有密钥库（KGMusicV3.db）就能解，没有会在 decryptKgm 里抛 KGG_NEEDS_DB
+  } else if (type !== 'kgm' && type !== 'vpr') {
+    // 其它格式不需要额外处理
   }
 
   let result;
   if (type === 'ncm') result = decryptNcm(bytes);
-  else if (type === 'kgm' || type === 'vpr') result = decryptKgm(bytes);
+  else if (type === 'kgm' || type === 'vpr' || type === 'kgg') {
+    result = decryptKgm(bytes);
+    if (result.audioHash) type = 'kgg'; // v5 的显示为 KGG
+  }
   else if (type === 'kwm') result = decryptKwm(bytes);
   else if (type === 'qmc') result = decryptQmc(bytes);
   else throw new DecryptError('不支持的格式');
