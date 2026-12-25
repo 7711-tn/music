@@ -4,7 +4,7 @@
 1) 固定签名密钥：把仓库里的 keystore/yinxia.p12 拷进 app 目录，
    在 android/app/build.gradle 里加 signingConfigs.stable，并让 debug / release 都用它。
    （否则 GitHub Actions 每次跑都新生成一把 debug.keystore → 每次 APK 签名不一样 → 升级要卸载重装）
-2) 版本号：versionCode 8 / versionName 1.3.0
+2) 版本号：versionCode 9 / versionName 1.3.1
 3) 原生小工具：用仓库里的 android-native/MainActivity.java 覆盖生成的 MainActivity，
    给网页挂上 window.NativeDb（在手机里自动找 KGMusicV3.db，避开系统文件选择器看不到 .db 的问题）
 4) AndroidManifest 加 MANAGE_EXTERNAL_STORAGE（读非媒体文件需要「所有文件访问权限」）
@@ -18,8 +18,8 @@ KS = ROOT / "keystore" / "yinxia.p12"
 MANIFEST = ROOT / "android" / "app" / "src" / "main" / "AndroidManifest.xml"
 NATIVE_MAIN = ROOT / "android-native" / "MainActivity.java"
 
-VERSION_CODE = "8"
-VERSION_NAME = "1.3.0"
+VERSION_CODE = "9"
+VERSION_NAME = "1.3.1"
 
 
 def main():

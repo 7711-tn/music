@@ -110,7 +110,7 @@ function guessType(name) {
   for (let i = 1; i < parts.length; i++) {
     const p = parts[i];
     if (p === 'ncm') return 'NCM';
-    if (p === 'kgm' || p === 'kgma') return 'KGM';
+    if (p === 'kgm' || p === 'kgma' || p === 'kge') return 'KGM';
     if (p === 'vpr') return 'VPR';
     if (p === 'kwm' || p === 'kwma') return 'KWM';
     if (p === 'kgg') return 'KGG';

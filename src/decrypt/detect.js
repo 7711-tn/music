@@ -49,7 +49,7 @@ export function sniffEncryptedType(bytes, filename = '') {
   for (let i = 1; i < parts.length; i++) {
     const p = parts[i];
     if (p === 'ncm') return 'ncm';
-    if (p === 'kgm' || p === 'kgma') return 'kgm';
+    if (p === 'kgm' || p === 'kgma' || p === 'kge') return 'kgm';
     if (p === 'vpr') return 'vpr';
     if (p === 'kwm' || p === 'kwma') return 'kwm';
     if (p === 'kgg') return 'kgg';

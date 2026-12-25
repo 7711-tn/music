@@ -53,6 +53,16 @@ for (const item of manifest) {
   }
 }
 
+// .kge（酷狗概念版 / 试听缓存，KGM v3）→ 免密钥，按 kgm 解
+{
+  const buf = new Uint8Array(readFileSync(join(tmp, 'c_flac.kgm')));
+  const r = decryptFile(buf, 'c_flac.kge');
+  const expect = new Uint8Array(readFileSync(join(tmp, 'c_flac.expected.bin')));
+  const ok = r.type === 'kgm' && r.ext === 'flac' && eq(r.audio, expect);
+  console.log(`${ok ? '✓' : '✗'} c_flac.kge（酷狗概念版缓存）→ ${r.type} → ${r.ext}，免密钥`);
+  if (!ok) failed++;
+}
+
 if (failed) {
   console.error(`\n${failed} 项失败`);
   process.exit(1);

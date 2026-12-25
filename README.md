@@ -90,7 +90,11 @@ npx cap open android          # 在 Android Studio 里点 Build → Build APK(s)
 
 ## 更新记录
 
-### v1.3.0（2026-12-25）
+### v1.3.1（2026-12-25）
+- 支持 `.kge`（酷狗概念版 / 试听缓存的 KGM v3 文件，**免密钥**）：选文件的 accept 列表和类型识别都加了它
+- README 补「手机上最省事的几条路」：概念版/降级版下载得到 .kgm；电脑酷狗播放一次手机传来的 .kgg 写 ekey
+
+### v1.3.0（2026-12-25）（2026-12-25）
 - 📱 **支持安卓酷狗的密钥文件 `mggkey_multi_process`**（MMKV 格式）
 - 手机酷狗下载的 `.kgg`（KGM v5）密钥在 App 私有目录 `/data/data/com.kugou.android/files/mmkv/mggkey_multi_process`（概念版 `com.kugou.android.lite`）
 - 需要 root（或带 root 的安卓模拟器 / `adb shell su`）把它拷到 `Download` 等公共目录，再用音匣「导入密钥库文件」或「手机里自动找」导入
