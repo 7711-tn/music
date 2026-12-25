@@ -96,18 +96,32 @@ export function decryptKugouDb(input) {
 
 let sqlPromise = null;
 
-function loadSqlJs() {
+async function loadSqlJs() {
   if (!sqlPromise) {
-    const opts = {};
-    if (typeof process !== 'undefined' && process.versions?.node) {
+    const isNode = typeof process !== 'undefined' && !!process.versions?.node;
+    let p;
+    if (isNode) {
       // Node 里（跑测试时）直接用本地文件；用字符串拼接而不是 new URL(..., import.meta.url)，
       // 否则 Vite 会把 sql.js/dist 下所有文件（包括 zip）都打包进来
-      opts.locateFile = (f) => `${process.cwd().replace(/\\/g, '/')}/node_modules/sql.js/dist/${f}`;
+      const dir = `${process.cwd().replace(/\\/g, '/')}/node_modules/sql.js/dist`;
+      p = initSqlJs({ locateFile: (f) => `${dir}/${f}` });
     } else {
-      // 浏览器 / Capacitor WebView：wasm 放在站根目录（public/sql-wasm-browser.wasm）
-      opts.locateFile = (f) => new URL(f, document.baseURI).href;
+      // 浏览器 / Capacitor WebView：自己把 wasm 拉下来作为 wasmBinary 传进去，
+      // 比 emscripten 的 instantiateStreaming 更靠谱（WebViewAssetLoader 给的 MIME 不一定是 wasm）。
+      const url = new URL('sql-wasm-browser.wasm', document.baseURI).href;
+      p = fetch(url)
+        .then((r) => {
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          return r.arrayBuffer();
+        })
+        .then((buf) => initSqlJs({ wasmBinary: buf }))
+        .catch(() => initSqlJs({ locateFile: (f) => new URL(f, document.baseURI).href }));
     }
-    sqlPromise = initSqlJs(opts);
+    // 失败时别把坏掉的 promise 缓存住
+    sqlPromise = p.catch((e) => {
+      sqlPromise = null;
+      throw e;
+    });
   }
   return sqlPromise;
 }
